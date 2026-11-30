@@ -837,6 +837,20 @@ def check_ci(checker):
     checker.check('ci.yml non usa .venv/bin/python (il venv non e\' nel repo)',
                   '.venv' not in ci,
                   'e\' l\'errore che rende rosso il primo run')
+    # test_task19_0.py non usa SQLite in-memory: fa un _fake_login sul database
+    # locale. Senza un database seminato la suite e' rossa in CI per assenza di
+    # dati, e sembra un guasto del codice.
+    checker.check('ci.yml prepara un database usa-e-getta via DATABASE_URL',
+                  'DATABASE_URL' in ci,
+                  'test_task19_0.py cerca il DB locale, e in CI non c\'e\'')
+    checker.check('ci.yml semina il database prima delle suite',
+                  'seed_ci_db' in ci and
+                  ci.index('seed_ci_db') < ci.index('test_task19_0.py')
+                  if 'seed_ci_db' in ci and 'test_task19_0.py' in ci else False,
+                  'il seme va prima, e deve includere una RecurrentMovement')
+    checker.check('.github/scripts/seed_ci_db.py esiste ed e\' idempotente',
+                  'RecurrentMovement' in (read(os.path.join(SCRIPTS, 'seed_ci_db.py')) or ''),
+                  'senza una ricorrente il contratto DOM del task19-0 non passa')
 
     owners = read('CODEOWNERS') or read('.github', 'CODEOWNERS') or ''
     checker.check('CODEOWNERS esiste', bool(owners.strip()))

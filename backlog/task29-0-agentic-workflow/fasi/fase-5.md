@@ -9,7 +9,8 @@ esce con **exit code 0**, `security` **resta** verde con il workflow nuovo in
 più, `kb`, `router` e `phases` restano verdi, e le quattro suite di regressione
 di `CLAUDE.md` restano verdi.
 **File che puoi toccare**: `.github/workflows/ci.yml`, `CODEOWNERS`,
-`.github/scripts/check_protected_paths.py`. **Nient'altro** — non
+`.github/scripts/check_protected_paths.py`,
+`.github/scripts/seed_ci_db.py`. **Nient'altro** — non
 `agent_router.py` né `run_phases.py` (chiusi), non `agent.yml`, non `deploy.yml`,
 non `requirements.txt`, non il test.
 **Riferimento**: [task29-spec.md](../task29-spec.md) → "Fase 4 — Qualità e CI".
@@ -53,6 +54,45 @@ Due cose da sapere e **non** da sistemare in questa fase:
   Non si corregge qui — toccare `requirements.txt` richiede una decisione
   esplicita dell'utente (`CLAUDE.md`) e sarebbe un cambio che il server deve
   seguire a mano. Si **segnala** e si va avanti.
+
+### 1b. Il database che serve a `test_task19_0.py`
+
+Verificato il 2026-11-30 su un clone fresco: **`test_task19_0.py` non è uno
+script con `Checker` come gli altri.** Usa `unittest` e non usa SQLite
+in-memory: fa un `_fake_login` che prende *"il primo utente presente nel DB
+locale di sviluppo"*. In CI quel database non esiste, e la suite non si limita a
+saltare — solleva `OperationalError: no such table: User` e il run è rosso.
+
+(`CLAUDE.md` dice che il progetto non usa pytest **né unittest**: per questa
+suite non è esatto. È un fatto da sapere, non una cosa da correggere qui.)
+
+Non basta lo schema vuoto: il contratto DOM controlla gli attributi `data-*`
+che `ps-add-mov.html` rende ciclando su `recurrent_movements`. Senza dati la
+pagina è vuota e il contratto risulta "violato" per assenza di dati. Il seme
+minimo che la fa passare, in quest'ordine:
+
+1. un `Account` e un `User` (senza utente è uno `SkipTest`, non un errore);
+2. un `Wallet` e due `Category` (`expense` e `income`);
+3. un `Movement`;
+4. una `RecurrentMovement` — **è questa** che popola il `select` da cui il
+   contratto legge `data-movement-type`, `data-category-id`, `data-wallet-id`,
+   `data-amount`, `data-note`.
+
+Quindi `.github/scripts/seed_ci_db.py`: crea lo schema con
+`models.Base.metadata.create_all()` e inserisce quel seme, **solo se manca**
+(idempotente). Il percorso arriva da `DATABASE_URL`, che in `ci.yml` punta a un
+file usa-e-getta:
+
+```yaml
+env:
+  DATABASE_URL: sqlite:////tmp/ci.db
+# prima delle suite:
+- run: python .github/scripts/seed_ci_db.py
+```
+
+**Non si tocca `data/pyspendless.db`** e non si legge `.env`: `CLAUDE.md` lo
+vieta, e un test che dipende dal database di sviluppo di una persona non è
+riproducibile. Con questo seme le quattro suite sono verdi — provato.
 
 ### 2. I path protetti
 

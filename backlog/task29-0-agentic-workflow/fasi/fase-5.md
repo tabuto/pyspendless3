@@ -84,6 +84,18 @@ Lo script è una funzione pura più un `main` che legge la lista da `stdin` o da
 `git diff --name-only`: così la sezione `ci` del test lo verifica senza rete e
 senza un repo finto.
 
+### 2b. L'API e dove gira il controllo
+
+`check_protected_paths.py` espone `protected_violations(changed)`, che
+restituisce i path protetti toccati (lista vuota = ok), più un `main` che legge
+la lista da `stdin`.
+
+`ci.yml` lo invoca **solo sulle PR dei branch `agent/*`**. Senza quel filtro il
+controllo boccia la PR che introduce la pipeline — che per forza tocca
+`.github/workflows/` — ed è lo stesso stallo del check obbligatorio attivato
+prima della Fase 5 (`fase-1.md`). Sulle PR scritte da te il presidio è
+CODEOWNERS: chiede la review, non blocca.
+
 ### 3. Il check obbligatorio
 
 Quando `ci.yml` è in `main` e ha girato almeno una volta, si aggiunge `ci` fra i

@@ -90,7 +90,7 @@ compresa l'aggiunta della label. Questa riga vale prima di tutte le altre.
 | `agent:blocked` | `/retry` | lo stato da cui si era bloccato | rilancia quello step |
 | qualsiasi | `/abort` | `agent:aborted` | nessuno: lascia branch e PR draft |
 
-Gli stati `agent:planning` e `agent:tasking` sono **trasitori**: li mette il job
+Gli stati `agent:planning` e `agent:tasking` sono **transitori**: li mette il job
 quando parte e li sostituisce quando finisce. Se un run muore a metà, la issue
 resta su uno dei due — ed è il segnale che serve un `/retry`.
 
@@ -98,6 +98,26 @@ Ogni coppia non in tabella → `(None, motivo)`, e il workflow commenta il motiv
 elencando i comandi validi **nello stato corrente**. Non fa nulla di silenzioso:
 un comando ignorato senza spiegazione è il modo più sicuro di far pensare che la
 pipeline sia rotta.
+
+### 3b. Il vocabolario, fissato dal metro
+
+`next_state` riceve l'evento come **stringa**. Le forme sono tre, e la sezione
+`router` del test usa esattamente queste:
+
+| Evento | Da dove arriva |
+|---|---|
+| `label:agent:go` | la label messa sulla issue |
+| il testo del comando (`/approve`, `/revise F3 …`) | un commento |
+| `phases:green`, `phases:blocked` | `run_phases.py`, a fine esecuzione |
+
+I nomi dei job, quelli che `agent.yml` confronta in
+`if: needs.route.outputs.job == '…'`: `triage`, `piano`, `task`, `fasi`,
+`pr-ready`. Dove la tabella dice "nessuno", il job è `None` (o `report` sul
+blocco).
+
+Dove la tabella scrive `agent:planning → agent:plan-review`, `next_state`
+restituisce lo stato **transitorio** (`agent:planning`): lo mette il dispatcher
+quando lancia il job, e il job lo sostituisce quando finisce.
 
 ### 4. `agent.yml` — il dispatcher
 

@@ -21,6 +21,19 @@ Un file. Serve a rispondere a due domande dopo i pilota: **quale fase costa** e
 **quale modello basta**. Senza questi numeri la decisione D2 ("tendenzialmente
 haiku") resta un'opinione.
 
+### 0. L'API pubblica, fissata dal metro
+
+| Funzione | Restituisce |
+|---|---|
+| `build_record(issue, fase, profilo, modello, turni, tentativi, escalation, durata_s, esito, run)` | il record: **esattamente** quei 10 campi, con quei nomi |
+| `to_table_row(record)` | la riga Markdown, 10 celle |
+| `aggregate(records)` | `{'per_fase': …, 'per_modello': …}` |
+
+Le chiavi delle due viste: `turni`, `tentativi`, `escalation` per fase;
+`turni`, `chiuse`, `fallite` per modello. Il test verifica che nel record non ci
+sia **nessun campo in più** — è così che si garantisce che non ci finisca testo
+della issue.
+
 ### 1. Il record
 
 Una riga per **esecuzione di fase** — non per run e non per issue, altrimenti

@@ -177,9 +177,14 @@ vedi `CLAUDE.md` → "Rilascio / Deploy"):
 - `order_phases` ordina per "Dipende da" (ordinamento topologico): su una catena
   dà l'ordine giusto, su fasi indipendenti è deterministico, su un **ciclo**
   solleva un errore che nomina le fasi del ciclo.
-- Il perimetro si verifica sui path: dato "File che puoi toccare" e una lista di
-  file modificati, la funzione accetta i file dentro e rifiuta quelli fuori,
-  **compresi** i path protetti dell'elenco di `fase-5.md`.
+- Il perimetro si verifica sui path su **due livelli**: un file non dichiarato
+  in "File che puoi toccare" è fuori (anche se è nuovo), e il metro
+  (`test_taskN_0.py`), la specifica approvata (`taskN-spec.md`) e `CLAUDE.md`
+  sono fuori **anche se dichiarati** — nessun file di fase può concederli.
+  `.github/` invece è concedibile, ed è quello che fanno le fasi 3-6.
+- Le quattro suite di regressione sono una costante di modulo, e
+  `test_task1_3.py` non c'è: il controllo legge l'elenco dal namespace, non dal
+  sorgente, così un commento che spiega l'esclusione resta lecito.
 - **Escalation**: la funzione che decide il tentativo successivo dà
   `haiku, haiku, sonnet, blocked` sui fallimenti 1, 2, 3, 4 della stessa fase —
   mai due escalation per la stessa fase.

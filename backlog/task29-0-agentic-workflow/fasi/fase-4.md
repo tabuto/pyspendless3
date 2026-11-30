@@ -20,6 +20,24 @@ esegue, una fase per volta, fermandosi al primo muro. È il cuore della pipeline
 ed è anche la parte che si può provare tutta in locale, perché non ha bisogno di
 GitHub: gli si dà una cartella di fasi e lavora.
 
+### 0. L'API pubblica, fissata dal metro
+
+La sezione `phases` del test importa il modulo e chiama queste sei funzioni.
+I nomi non sono negoziabili: sono il criterio.
+
+| Funzione | Restituisce |
+|---|---|
+| `parse_phase(path)` | il dizionario descritto sotto |
+| `order_phases(phases)` | la stessa lista, in ordine topologico |
+| `check_perimeter(allowed, changed)` | i file **fuori** perimetro (lista vuota = ok) |
+| `next_attempt(modello, tentativo)` | il modello del tentativo (1-based) o `'blocked'` |
+| `commit_message(issue, k, testo)` | `[#<issue>][F<k>] <testo>` |
+| `should_run(k, fatte, forced=False)` | se la fase va eseguita |
+
+Le quattro suite di regressione stanno in una **costante di modulo**: il test le
+legge dal namespace, non dal sorgente, così un commento che spiega perché
+`test_task1_3.py` è escluso resta corretto e non fa diventare rosso niente.
+
 ### 1. Leggere un file di fase
 
 ```python
@@ -38,6 +56,10 @@ in Fase 2: **Chi**, **Dipende da**, **Fatto quando**, **File che puoi toccare**.
 - **Dipende da** è prosa (`"Fase 3 (router verde)"`), non una lista: va
   estratto il riferimento alle fasi e ignorato il resto. `"niente"` → nessuna
   dipendenza.
+- Il campo **File che puoi toccare** finisce a `**Nient'altro**`: quello che
+  segue è prosa che *elenca esclusioni*. Un parser che raccoglie tutti i
+  backtick del campo si porta dentro `run_phases.py`, `ci.yml` e `CODEOWNERS`
+  letti dalle frasi di esclusione — e la fase si autorizza da sola.
 - Intestazione incompleta → errore che **nomina il campo mancante**. Mai un
   default silenzioso: una fase senza perimetro è una fase che può toccare tutto.
 
@@ -69,6 +91,19 @@ Per ogni fase, in ordine:
 
 Un passo che fallisce ferma la fase lì: non si passa alla successiva, e non si
 committa un lavoro fuori perimetro.
+
+### 3b. Due livelli di perimetro
+
+`check_perimeter` risponde a due domande in un colpo:
+
+1. il file è fra quelli dichiarati in **File che puoi toccare**? Se no è fuori,
+   anche se è nuovo, anche se è un `helper.py` innocuo.
+2. il file è il **metro** (`test_taskN_0.py`), la **specifica approvata**
+   (`taskN-spec.md`) o `CLAUDE.md`? Allora è fuori **anche se dichiarato**:
+   nessun file di fase può concedere quei tre. Chi è misurato non tiene il
+   metro, e un permesso scritto da qualche parte non cambia la regola.
+
+`.github/` invece è concedibile — ed è concesso, nelle fasi 3-6 di questo task.
 
 ### 4. L'escalation
 

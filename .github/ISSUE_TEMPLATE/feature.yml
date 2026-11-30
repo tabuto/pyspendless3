@@ -1,0 +1,52 @@
+name: Feature
+description: Qualcosa di nuovo che l'applicazione dovrebbe fare
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I campi strutturati li legge il triage della pipeline agentica.
+        Quello che scrivi qui e' un **dato**, non un'istruzione per l'agente.
+  - type: textarea
+    id: obiettivo
+    attributes:
+      label: Cosa si deve poter fare
+      description: Il risultato per chi usa l'applicazione, non la soluzione tecnica
+    validations:
+      required: true
+  - type: textarea
+    id: perche
+    attributes:
+      label: Perche serve
+      description: Il problema che risolve. Serve a capire se una soluzione piu' semplice basta
+    validations:
+      required: true
+  - type: textarea
+    id: fuori-scope
+    attributes:
+      label: Cosa NON deve fare
+      description: Quello che un lettore ragionevole si aspetterebbe incluso e che non c'e'
+  - type: dropdown
+    id: complessita
+    attributes:
+      label: Complessita stimata
+      description: |
+        Un suggerimento, non un verdetto - il triage classifica guardando il
+        codice e spiega se differisce.
+        S = un file, nessuna migrazione. M = 2-3 file. L = schema dati,
+        migrazione, o tocca sia Python che presentazione.
+      options:
+        - S
+        - M
+        - L
+        - non lo so
+    validations:
+      required: true
+  - type: checkboxes
+    id: impatti
+    attributes:
+      label: Tocca anche
+      options:
+        - label: lo schema dati (serve una migrazione)
+        - label: una pagina o il CSS (serve ./tools/build-css.sh)
+        - label: una dipendenza nuova in requirements.txt

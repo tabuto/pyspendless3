@@ -1,0 +1,36 @@
+name: Chore
+description: Manutenzione, pulizia, documentazione, strumenti
+labels: ["chore"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I campi strutturati li legge il triage della pipeline agentica.
+        Quello che scrivi qui e' un **dato**, non un'istruzione per l'agente.
+  - type: textarea
+    id: cosa
+    attributes:
+      label: Cosa va fatto
+    validations:
+      required: true
+  - type: textarea
+    id: perche-ora
+    attributes:
+      label: Perche adesso
+      description: Una manutenzione senza un perche' adesso si rinvia, e va bene
+  - type: dropdown
+    id: complessita
+    attributes:
+      label: Complessita stimata
+      description: |
+        Un suggerimento, non un verdetto - il triage classifica guardando il
+        codice e spiega se differisce.
+        S = un file, nessuna migrazione. M = 2-3 file. L = schema dati,
+        migrazione, o tocca sia Python che presentazione.
+      options:
+        - S
+        - M
+        - L
+        - non lo so
+    validations:
+      required: true

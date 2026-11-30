@@ -1,0 +1,54 @@
+name: Bug
+description: Qualcosa non funziona come dovrebbe
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I campi strutturati li legge il triage della pipeline agentica.
+        Quello che scrivi qui e' un **dato**, non un'istruzione per l'agente.
+  - type: textarea
+    id: cosa-succede
+    attributes:
+      label: Cosa succede
+      description: Il comportamento osservato, e quello che ti aspettavi
+      placeholder: Salvo un movimento con due label e la seconda non compare nella lista
+    validations:
+      required: true
+  - type: textarea
+    id: come-si-riproduce
+    attributes:
+      label: Come si riproduce
+      description: I passi minimi. Se succede solo in certe condizioni, dillo
+    validations:
+      required: true
+  - type: input
+    id: dove
+    attributes:
+      label: Dove
+      description: Pagina, rotta o file, se lo sai
+      placeholder: /movements oppure pyspendless/repository.py
+  - type: dropdown
+    id: complessita
+    attributes:
+      label: Complessita stimata
+      description: |
+        Un suggerimento, non un verdetto - il triage classifica guardando il
+        codice e spiega se differisce.
+        S = un file, nessuna migrazione. M = 2-3 file. L = schema dati,
+        migrazione, o tocca sia Python che presentazione.
+      options:
+        - S
+        - M
+        - L
+        - non lo so
+    validations:
+      required: true
+  - type: dropdown
+    id: ambiente
+    attributes:
+      label: Dove l'hai visto
+      options:
+        - produzione (tabuto.pythonanywhere.com)
+        - locale
+        - entrambi

@@ -570,10 +570,22 @@ def check_security(checker):
         checker.check('{}: permissions esplicito e mai write-all'.format(etichetta),
                       re.search(r'^\s*permissions:', text, re.M) is not None
                       and 'write-all' not in text)
+        # L'unita' di lavoro non e' la stessa per tutti i workflow, e pretendere
+        # la parola "issue" da chi non muove una issue costringe a scrivere una
+        # chiave falsa per far passare un controllo. agent.yml muove lo stato di
+        # una issue e deve nominarla; ci.yml lavora su una PR e nomina quella.
         conc = re.search(r'^\s*concurrency:(.*?)(?=\n\S|\Z)', text, re.M | re.S)
-        checker.check('{}: concurrency con la issue nella chiave'.format(etichetta),
-                      conc is not None and 'issue' in conc.group(1),
-                      'due comandi sulla stessa issue non si pestano')
+        gruppo = conc.group(1) if conc else ''
+        if name == 'agent.yml':
+            unita, chiave_giusta = 'la issue', 'issue' in gruppo
+        else:
+            unita = 'la PR (o il ref)'
+            chiave_giusta = re.search(
+                r'pull_request\.number|github\.event\.number|github\.ref|github\.head_ref',
+                gruppo) is not None
+        checker.check('{}: concurrency con {} nella chiave'.format(etichetta, unita),
+                      conc is not None and chiave_giusta,
+                      'due run sulla stessa unita\' di lavoro non si pestano')
         checker.check('{}: timeout-minutes'.format(etichetta),
                       re.search(r'^\s*timeout-minutes:\s*\d+', text, re.M) is not None,
                       'un run che si incarta non brucia la quota')

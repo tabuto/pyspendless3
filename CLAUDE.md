@@ -49,10 +49,21 @@ volte. Stanno qui.
 
 ### Ambiente
 
-- **Il virtualenv è Python 3.9** (`pyspendless/.venv`, oggi 3.9.6). Niente
-  `match`, niente `str | None` o `dict[str, int]` nelle annotazioni senza
-  `from __future__ import annotations`. L'interprete di sistema non è quello
-  del progetto: si invoca `.venv/bin/python`, mai `python3`.
+- **Il virtualenv è Python 3.10** — `pyspendless/.venv` è 3.10.12, e il
+  virtualenv del server (`/home/tabuto/.virtualenvs/my-virtualenv`) è 3.10.12,
+  letto in console PythonAnywhere il 2026-12-10. L'interprete di sistema non è
+  quello del progetto: si invoca `.venv/bin/python`, mai `python3`.
+  > Fino al 2026-12 qui c'era scritto «Python 3.9, oggi 3.9.6». Era una riga
+  > vecchia, mai riverificata, e ha avuto un costo: la CI del task29-0 è nata
+  > chiedendo ai runner un interprete che Ubuntu 26.04 non offre più, e il
+  > workflow è fallito prima di eseguire un test. Una versione scritta qui vale
+  > solo con la data in cui è stata letta sulla macchina.
+- **Niente `match`, niente `str | None` o `dict[str, int]`** nelle annotazioni
+  senza `from __future__ import annotations`. Su 3.10 funzionerebbero: questa
+  oggi è una **scelta di stile**, non un vincolo di compatibilità — il codice
+  esistente è scritto tutto nell'altra forma e la coerenza vale più della
+  sintassi nuova. Si cambia con una decisione esplicita dell'utente, in un
+  intervento dedicato, non riga per riga dentro un altro task.
 - **Nessuna dipendenza nuova** senza decisione esplicita dell'utente. Il server
   si aggiorna con `git pull` + Reload e non installa niente: una riga in più in
   `requirements.txt` è un passo manuale su PythonAnywhere, non un dettaglio.
@@ -89,6 +100,14 @@ classe `Checker`, assert espliciti, `sys.exit(0/1)` e database SQLite
 **in-memory** creati al volo — non toccano mai il database di `.env`. Modello:
 `pyspendless/test/test_task26_0.py`.
 
+L'unica eccezione all'in-memory è la prova di concorrenza in
+`test_task26_0.py` (sezione `repo`): usa due engine su un **file temporaneo
+usa-e-getta**, cancellato dal test. Serve perché l'engine in-memory con
+`StaticPool` tiene una sola connessione DBAPI, quindi due "sessioni" sono la
+stessa transazione e lo stesso spazio di savepoint: una corsa fra due worker
+non si può simulare lì. Se serve di nuovo, il modello è `file_factory()` in
+quel file.
+
 Un test per task, a sezioni selezionabili, così che una fase abbia come criterio
 di "fatto" un **exit code** e non un giudizio:
 
@@ -98,8 +117,10 @@ cd pyspendless
 .venv/bin/python test/test_task26_0.py          # tutte
 ```
 
-Suite di regressione verde al 2026-11-16 — queste quattro non devono passare da
-verde a rosso:
+Suite di regressione verde in CI al 2026-12-10, su Python 3.10 — queste quattro
+non devono passare da verde a rosso. Dal task29-0 girano da sole su ogni PR
+verso `main` (`.github/workflows/ci.yml`), su un database usa-e-getta seminato
+da `.github/scripts/seed_ci_db.py`:
 
 ```bash
 cd pyspendless
@@ -108,6 +129,11 @@ cd pyspendless
 .venv/bin/python test/test_task23_0.py
 .venv/bin/python test/test_task26_0.py
 ```
+
+`test_task19_0.py` **legge** il database di `.env` invece di crearselo: in
+locale è rosso con `no such table: User` se quel database è vuoto o assente, ed
+è una questione di ambiente, non una regressione. Le altre tre sono
+autosufficienti. In CI il problema non esiste perché il seme gira prima.
 
 `test/test_task1_3.py` è **già rosso** (`ModuleNotFoundError: No module named
 'conf'`: il suo `sys.path.insert` aggiunge `test/` invece di `pyspendless/`).

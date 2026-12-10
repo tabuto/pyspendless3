@@ -94,6 +94,15 @@ Gli stati `agent:planning` e `agent:tasking` sono **transitori**: li mette il jo
 quando parte e li sostituisce quando finisce. Se un run muore a metà, la issue
 resta su uno dei due — ed è il segnale che serve un `/retry`.
 
+Due righe della tabella **non si chiudono qui**, e non è una dimenticanza. Lo
+stato da cui si era bloccati e il contatore dei tentativi non esistono finché
+non esiste un posto dove scriverli: la memoria per issue arriva con la Fase 4
+(`fase-4.md` §7), che per questo ha `agent.yml` nel perimetro e il solo ramo
+`retry` di `route()`. In questa fase `/retry` deve essere **accettato** da
+`next_state` e rifiutato da `route()` con un motivo leggibile — non ignorato in
+silenzio. Stessa cosa per `phases:green` e `phases:blocked`: il router li sa
+tradurre, chi li emette nasce in Fase 4.
+
 Ogni coppia non in tabella → `(None, motivo)`, e il workflow commenta il motivo
 elencando i comandi validi **nello stato corrente**. Non fa nulla di silenzioso:
 un comando ignorato senza spiegazione è il modo più sicuro di far pensare che la

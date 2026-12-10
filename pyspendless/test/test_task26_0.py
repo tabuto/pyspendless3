@@ -28,7 +28,9 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import uuid
 import threading
 
@@ -117,6 +119,32 @@ def in_memory_factory():
 
     engine = create_engine('sqlite://', connect_args={'check_same_thread': False},
                            poolclass=StaticPool)
+    conf.register_sqlite_functions(engine)
+    Base.metadata.create_all(engine)
+    return engine, sessionmaker(bind=engine)
+
+
+def file_factory(db_file):
+    """Engine su un file SQLite, con gli stessi argomenti della produzione.
+
+    Serve alla sola prova di concorrenza. Due engine distinti sullo stesso
+    file sono due connessioni distinte, cioe' due worker WSGI: con
+    in_memory_factory() non si puo' fare, perche' StaticPool tiene UNA sola
+    connessione DBAPI e due "sessioni" sono in realta' la stessa
+    transazione. connect_args e' copiato da conf.get_db_engine(): se la
+    produzione cambia timeout o check_same_thread, questa prova deve
+    cambiare con lei.
+
+    Il file e' usa-e-getta, in una cartella temporanea cancellata dal
+    chiamante: il database di .env non viene toccato nemmeno qui.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from models import Base
+    import conf
+
+    engine = create_engine('sqlite:///{}'.format(db_file),
+                           connect_args={'check_same_thread': False, 'timeout': 30})
     conf.register_sqlite_functions(engine)
     Base.metadata.create_all(engine)
     return engine, sessionmaker(bind=engine)
@@ -361,28 +389,101 @@ def check_repo(checker):
                   and deleted == 3, deleted)
 
     # --- concorrenza sul vincolo UNIQUE ------------------------------------
+    # Questa prova NON usa l'engine in-memory della sezione. StaticPool tiene
+    # una sola connessione DBAPI, quindi due thread che chiedono una sessione
+    # ottengono la stessa transazione e lo stesso spazio dei savepoint: i nomi
+    # dei savepoint sono per-connessione, sa_savepoint_1 emesso da entrambi
+    # collide, e il RELEASE del secondo trova "no such savepoint". Fino al
+    # 2026-12 questo controllo falliva o passava a seconda dell'interprete
+    # (verde su 3.10, rosso su 3.9) senza dire niente sul codice: diceva solo
+    # che il test non modellava due worker.
+    #
+    # Qui ci sono due engine su uno stesso file temporaneo - due connessioni,
+    # come i due processi WSGI del server - e l'interleaving e' sequenziato al
+    # confine SQL: quando la sessione B sta per inserire la label, A la
+    # inserisce e committa. Cosi' il ramo IntegrityError di sync_from_note
+    # viene esercitato ogni volta, e non quando capita.
     db.commit()
+    from sqlalchemy import event
+
     errors = []
+    nota_b = None
+    tmp = tempfile.mkdtemp(prefix='ps-task26-corsa-')
+    db_file = os.path.join(tmp, 'corsa.db')
+    engine_a = engine_b = None
+    try:
+        engine_a, factory_a = file_factory(db_file)
+        engine_b, factory_b = file_factory(db_file)
 
-    def worker():
-        session = factory()
+        semina = factory_a()
+        cids = seed_account(semina, name='Famiglia Corsa')
+        semina.commit()
+        semina.close()
+
+        b_sta_inserendo = threading.Event()
+        a_ha_committato = threading.Event()
+        in_pausa = []
+        # Il nome della tabella si legge dal modello, non si scrive a mano: se
+        # diventasse 'labels' un confronto letterale smetterebbe di agganciare
+        # la INSERT e la prova tornerebbe casuale senza diventare rossa.
+        inizio_insert = 'insert into {}'.format(Label.__tablename__.lower())
+
+        @event.listens_for(engine_b, 'before_cursor_execute')
+        def _pausa(conn, cursor, statement, parameters, context, executemany):
+            """Ferma B un istante prima della INSERT, una volta sola."""
+            if in_pausa:
+                return
+            if not statement.lstrip().lower().replace('"', '').startswith(inizio_insert):
+                return
+            in_pausa.append(True)
+            b_sta_inserendo.set()
+            a_ha_committato.wait(15)
+
+        def membro_a():
+            session = factory_a()
+            try:
+                b_sta_inserendo.wait(15)
+                LabelRepository(session).sync_from_note(cids['account_id'], 'gara #Contesa')
+                session.commit()
+            except Exception as exc:           # noqa: BLE001 - e' quello che misuriamo
+                errors.append('A {}: {}'.format(type(exc).__name__, exc))
+            finally:
+                session.close()
+                a_ha_committato.set()
+
+        thread_a = threading.Thread(target=membro_a)
+        thread_a.start()
+
+        session_b = factory_b()
         try:
-            LabelRepository(session).sync_from_note(ids['account_id'], 'gara #contesa')
-            session.commit()
+            nota_b = LabelRepository(session_b).sync_from_note(cids['account_id'], 'gara #contesa')
+            session_b.commit()
         except Exception as exc:               # noqa: BLE001 - e' quello che misuriamo
-            errors.append('{}: {}'.format(type(exc).__name__, exc))
+            errors.append('B {}: {}'.format(type(exc).__name__, exc))
         finally:
-            session.close()
+            session_b.close()
+            b_sta_inserendo.set()              # se B non e' mai arrivato alla INSERT
+        thread_a.join(20)
+        if not in_pausa:
+            # Senza la pausa i due membri non si sono incrociati: qualunque
+            # esito di questa prova sarebbe un caso, non una verifica.
+            errors.append('sequenziamento mancato: la INSERT di B non e\' stata agganciata')
 
-    threads = [threading.Thread(target=worker) for _ in range(2)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    db.expire_all()
-    checker.check('corsa fra due membri sulla stessa label nuova: una sola riga, nessuna eccezione',
-                  not errors and db.query(Label).filter_by(
-                      account_id=ids['account_id'], name_norm='contesa').count() == 1, errors)
+        verifica = factory_a()
+        righe = verifica.query(Label).filter_by(
+            account_id=cids['account_id'], name_norm='contesa').all()
+        checker.check('corsa fra due membri sulla stessa label nuova: una sola riga, nessuna eccezione',
+                      not errors and len(righe) == 1, errors or len(righe))
+        # Non basta che non esploda: chi perde la corsa deve adottare la grafia
+        # di chi l'ha vinta, altrimenti il registro e la nota divergono.
+        checker.check('chi perde la corsa riusa la grafia di chi l\'ha vinta',
+                      nota_b == 'gara #Contesa', nota_b)
+        verifica.close()
+    finally:
+        for e in (engine_a, engine_b):
+            if e is not None:
+                e.dispose()
+        shutil.rmtree(tmp, ignore_errors=True)
 
     # --- backfill ----------------------------------------------------------
     try:

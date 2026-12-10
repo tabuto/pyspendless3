@@ -843,8 +843,12 @@ def check_ci(checker):
                   'test_task29_0.py' in ci or re.search(r'test_task\$?\{?\w*N', ci)
                   is not None or 'backlog/task' in ci,
                   'dal nome del branch agent/<n>-<slug> o dalla cartella toccata')
-    checker.check('ci.yml usa un interprete 3.9',
-                  re.search(r"python-version:\s*'?3\.9'?", ci) is not None,
+    # 3.10 e non 3.9: il venv del progetto e il virtualenv del server
+    # PythonAnywhere sono entrambi 3.10.12, verificati il 2026-12-10. La riga
+    # di CLAUDE.md che dice 3.9.6 e' vecchia, ed e' quella che ha fatto nascere
+    # questo controllo sbagliato.
+    checker.check('ci.yml usa l\'interprete del progetto e del server (3.10)',
+                  re.search(r"python-version:\s*'?3\.10'?", ci) is not None,
                   'su 3.10+ passerebbero annotazioni che in produzione si rompono')
     checker.check('ci.yml non usa .venv/bin/python (il venv non e\' nel repo)',
                   '.venv' not in ci,

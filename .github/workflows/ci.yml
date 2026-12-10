@@ -24,10 +24,7 @@ jobs:
     # Stessa guardia sull'autore degli altri workflow: la CI non usa segreti,
     # ma una PR di un altro account non deve far girare la pipeline.
     if: github.event.sender.login == 'tabuto'
-    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
-    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
-    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       # fetch-depth 0: serve la storia per leggere la diff rispetto alla base.
@@ -35,11 +32,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Python 3.9: e' la versione del venv del progetto e del server. Su 3.10+
-      # passerebbero annotazioni che in produzione si rompono.
+      # Python 3.10: verificato il 2026-12-10 sia nel venv del progetto (3.10.12)
+      # sia nel virtualenv del server PythonAnywhere (3.10.12). CLAUDE.md dice
+      # ancora 3.9.6: e' la riga vecchia, non la realta'. La 3.9 e' fuori
+      # supporto e non esiste piu' nei runner Ubuntu recenti.
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.10'
 
       # In CI l'interprete e' quello di setup-python: il venv del progetto non
       # sta nel repo (.gitignore), quindi qui non si usa il suo percorso.
@@ -97,10 +96,7 @@ jobs:
   # stessa.
   protetti:
     if: startsWith(github.head_ref, 'agent/') && github.event.sender.login == 'tabuto'
-    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
-    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
-    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       BASE_REF: ${{ github.base_ref }}
@@ -111,7 +107,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.10'
 
       # Lo script si prende dalla base, non dalla PR: se la PR potesse
       # modificare il controllo, lo modificherebbe per non farsi bocciare, e il

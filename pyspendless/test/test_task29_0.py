@@ -665,6 +665,17 @@ def check_security(checker):
             checker.group('{}: ogni job con un modello si dichiara rotto in '
                           'agent:blocked se fallisce'.format(etichetta),
                           muti, len(con_action))
+            # `gh issue view` da solo NON stampa i commenti. Il triage ci
+            # scrive le sue domande, l'utente le risposte, e il piano e' un
+            # commento: un job che legge la issue senza --comments pianifica su
+            # una issue a cui sembra che nessuno abbia risposto, e lo fa in
+            # silenzio. Verificato a mano: gh issue view 7 -> 0 occorrenze del
+            # triage, gh issue view 7 --comments -> 1.
+            leggono = [(n, c) for n, c in con_action if 'gh issue view' in c]
+            ciechi = [n for n, c in leggono if '--comments' not in c]
+            if leggono:
+                checker.group('{}: chi legge la issue la legge con --comments'.format(
+                    etichetta), ciechi, len(leggono))
 
         invocazioni = claude_invocations(text)
         if invocazioni:
@@ -929,6 +940,24 @@ def check_phases(checker):
 CODEOWNERS_PATHS = ['pyspendless/test/', 'backlog/', '.github/workflows/',
                     'CLAUDE.md', 'docs/agentic/']
 
+# (percorso, bloccato dal perimetro di una fase, bloccato dal checker in CI).
+# Le prime sette righe sono protette SEMPRE; .github/ e docs/agentic/ sono
+# concedibili da un file di fase ma la CI li blocca comunque - asimmetria voluta.
+PRESIDI = [
+    ('pyspendless/test/test_task1_3.py',                True,  True),
+    ('pyspendless/test/test_task29_0.py',               True,  True),
+    ('pyspendless/test/test_gh12.py',                   True,  True),
+    ('backlog/task29-0-agentic-workflow/task29-spec.md', True,  True),
+    ('backlog/task1-3-prova/task1-spec.md',             True,  True),
+    ('issue/gh-12/spec.md',                             True,  True),
+    ('CLAUDE.md',                                       True,  True),
+    ('pyspendless/app.py',                              False, False),
+    ('issue/gh-12/fasi/fase-1.md',                      False, False),
+    ('.github/workflows/ci.yml',                        False, True),
+    ('docs/agentic/workflow.md',                        False, True),
+    ('docs/agentic/runs.md',                            False, False),
+]
+
 PROTETTI = [
     (['pyspendless/app.py'], False),
     (['pyspendless/repository.py', 'pyspendless/templates/ps-base.html'], False),
@@ -1038,6 +1067,31 @@ def check_ci(checker):
     checker.check('l\'eccezione su runs.md e\' dichiarata esplicitamente, non e\' un '
                   'effetto di un prefisso mal scritto',
                   'runs.md' in sorgente)
+
+    # I due presidi devono dire la stessa cosa su cio' che e' protetto SEMPRE
+    # (il metro, il contratto approvato, CLAUDE.md) e cose diverse su cio' che
+    # un file di fase puo' concedere (.github/, docs/agentic/): e' il perimetro
+    # a due livelli. Non possono condividere il codice - la CI legge il checker
+    # dal branch di base con git show, quindi deve restare autonomo - percio'
+    # l'allineamento lo tiene questa tabella.
+    #
+    # Il disaccordo che l'ha fatta nascere: il checker guardava
+    # test_task\d+_0\.py e il perimetro test_task\d+_\d+\.py, quindi
+    # test_task1_3.py era intoccabile per una fase e libero per la CI.
+    rp, errore_rp = load('run_phases')
+    if rp is None:
+        checker.check('run_phases.py si carica (serve a confrontare i presidi)',
+                      False, errore_rp)
+    else:
+        problemi = []
+        for percorso, atteso_perimetro, atteso_ci in PRESIDI:
+            per = bool(rp.check_perimeter([percorso], [percorso]))
+            cci = bool(mod.protected_violations([percorso]))
+            if (per, cci) != (atteso_perimetro, atteso_ci):
+                problemi.append('{}: perimetro={} ci={} (atteso {}, {})'.format(
+                    percorso, per, cci, atteso_perimetro, atteso_ci))
+        checker.group('perimetro e checker della CI concordano su cos\'e\' il metro',
+                      problemi, len(PRESIDI))
 
 
 # ===========================================================================

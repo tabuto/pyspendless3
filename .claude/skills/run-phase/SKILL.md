@@ -1,0 +1,45 @@
+---
+name: run-phase
+description: Esegue una fase di un task di PySpendless come fa run_phases.py — lancia il subagent di "Chi", esegue "Fatto quando", le quattro suite di regressione e il controllo del perimetro — in locale dal CLI. Usare per eseguire o rieseguire una singola fase senza Actions.
+---
+
+Quarto passo della pipeline, fatto a mano su **una** fase.
+
+## I cinque passi, in questo ordine
+
+1. **Leggi il file di fase** `backlog/taskN-0-<slug>/fasi/fase-<k>.md`: è il
+   mandato. "File che puoi toccare" è un elenco chiuso.
+2. **Lancia l'esecutore** indicato in "Chi" (`ps-py` o `ps-ui`) con il modello
+   del suo profilo. Il prompt è il file di fase, non una sua parafrasi.
+3. **Esegui "Fatto quando"** così com'è scritto.
+4. **Esegui le quattro suite di regressione** di `CLAUDE.md`:
+
+   ```bash
+   cd pyspendless
+   for t in 19 22 23 26; do .venv/bin/python test/test_task${t}_0.py || echo "ROSSO: $t"; done
+   ```
+
+   `test_task1_3.py` non ne fa parte: è già rosso.
+5. **Verifica il perimetro** e solo allora committa:
+
+   ```bash
+   git diff --name-only            # anche i file nuovi, non git status
+   ```
+
+   Commit `[#<n>][F<k>] <descrizione>`.
+
+L'ordine conta: test verdi → perimetro → commit. Invertirlo mette in repo un
+diff che la CI rifiuta, e la fase sembra "fatta".
+
+## Se fallisce
+
+Due tentativi col modello del profilo, uno con `sonnet`, poi si ferma e si
+scrive cosa è fallito (agente, "Fatto quando", regressioni, perimetro) con
+l'output dell'ultimo tentativo. Una sola escalation per fase.
+
+## Cosa NON fare
+
+Non modificare il test, `taskN-spec.md` o `CLAUDE.md`: se un caso di test sembra
+sbagliato, fermati e dillo. Non riscrivere "Fatto quando" perché sembra
+sbagliato: si esegue letterale. Dettagli in
+`docs/agentic/definition-of-done.md`.

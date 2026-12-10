@@ -1,0 +1,14 @@
+# Path protetti della pipeline agentica (task29-0, fase 5).
+#
+# CODEOWNERS chiede la review, ma non blocca: il blocco e' in
+# .github/scripts/check_protected_paths.py, chiamato da ci.yml sulle PR agent/*.
+# Il presidio ha bisogno di entrambi: questo file da solo lascia passare.
+# Vale per tutti i path, anche per docs/agentic/runs.md, che lo script esclude
+# dal blocco ma CODEOWNERS continua a segnalare alla review.
+
+/pyspendless/test/ @tabuto
+/backlog/ @tabuto
+/.github/workflows/ @tabuto
+/.github/scripts/ @tabuto
+/CLAUDE.md @tabuto
+/docs/agentic/ @tabuto

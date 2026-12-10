@@ -395,6 +395,15 @@ def _coppia(res):
     return isinstance(res, (tuple, list)) and len(res) == 2
 
 
+def _payload_commento(body, labels=('agent:blocked',), numero=7):
+    """Il payload minimo di un issue_comment, come lo manda GitHub."""
+    return {'action': 'created',
+            'sender': {'login': OWNER},
+            'comment': {'body': body},
+            'issue': {'number': numero,
+                      'labels': [{'name': l} for l in labels]}}
+
+
 def check_router(checker):
     checker.section('router -- dispatcher e macchina a stati (fase-3)')
 
@@ -484,6 +493,34 @@ def check_router(checker):
     checker.check('/retry in agent:blocked non viene rifiutato',
                   not errore and _coppia(res) and res[0] is not None, errore or res)
 
+    # 5b. /retry riporta al passo da cui si era bloccati, e il triage e' uno di
+    #     quei passi: e' morto sulla issue #7 lasciandola su agent:triaged
+    #     senza commento. La coppia (stato, job) deve combaciare, altrimenti e'
+    #     rifiutata: un punto di ripartenza incoerente non si interpreta.
+    RIPARTENZE = [('agent:triaged triage', 'triage'),
+                  ('agent:planning piano', 'piano'),
+                  ('agent:tasking task', 'task'),
+                  ('agent:implementing fasi', 'fasi')]
+    problemi = []
+    for ripartenza, job in RIPARTENZE:
+        out, errore = _call(mod.route, 'issue_comment', _payload_commento('/retry'),
+                            None, ripartenza)
+        if errore or not isinstance(out, dict):
+            problemi.append('{}: {}'.format(ripartenza, errore))
+        elif out.get('azione') != 'avvia' or out.get('job') != job:
+            problemi.append('{} -> azione={} job={}'.format(
+                ripartenza, out.get('azione'), out.get('job')))
+    checker.group('/retry riparte da ognuno dei 4 passi che possono morire',
+                  problemi, len(RIPARTENZE))
+    problemi = []
+    for ripartenza in ('agent:planning triage', 'agent:triaged fasi', '', 'spazzatura'):
+        out, errore = _call(mod.route, 'issue_comment', _payload_commento('/retry'),
+                            None, ripartenza)
+        if errore or not isinstance(out, dict) or out.get('azione') != 'rifiuto':
+            problemi.append('{!r} non rifiutato'.format(ripartenza))
+    checker.group('/retry rifiuta un punto di ripartenza incoerente o assente',
+                  problemi, 4)
+
     # 6. Un solo stato agent:* per volta.
     got, errore = _call(mod.active_state, ['bug', 'agent:triaged'])
     checker.check('active_state trova lo stato fra le label',
@@ -548,6 +585,18 @@ def claude_invocations(text):
     return out
 
 
+def jobs_blocks(text):
+    """I blocchi di primo livello di un workflow, come (nome, corpo).
+
+    Spezza sulle chiavi a due spazi di indentazione, che in un workflow sono i
+    job. Prende anche qualche chiave di `on:` e di `permissions:` globale, e va
+    bene: chi la usa cerca una stringa che la' non c'e'. Serve perche' il metro
+    gira col solo interprete di sistema, senza PyYAML.
+    """
+    return re.findall(r'^  ([A-Za-z][\w-]*):\n(.*?)(?=^  [A-Za-z][\w-]*:|\Z)',
+                      text, re.M | re.S)
+
+
 def check_security(checker):
     checker.section('security -- vincoli sui workflow (fase-3, resta verde dopo la fase-5)')
 
@@ -593,6 +642,30 @@ def check_security(checker):
                       'pull_request_target' not in text,
                       'darebbe i segreti a codice di terzi')
 
+        # claude-code-action chiede a GitHub un token OIDC prima di fare
+        # qualunque cosa: senza id-token: write il job muore con "Could not
+        # fetch an OIDC token" DOPO che route ha mosso la label, e la issue
+        # resta in uno stato che dice "fatto" su un passo mai eseguito. E' il
+        # difetto che ha fermato il primo pilota sulla issue #7, e il metro non
+        # lo vedeva perche' guardava che permissions ci fosse, non cosa dicesse.
+        con_action = [(n, c) for n, c in jobs_blocks(text)
+                      if 'anthropics/claude-code-action' in c]
+        if con_action:
+            senza = [n for n, c in con_action
+                     if re.search(r'^\s*id-token:\s*write\s*$', c, re.M) is None]
+            checker.group('{}: i job che usano claude-code-action chiedono '
+                          'id-token: write'.format(etichetta),
+                          senza, len(con_action))
+            # route muove la label PRIMA che il job parta: un job che muore in
+            # silenzio lascia la issue in uno stato che dice "fatto" su un
+            # passo mai eseguito. Ogni job che lancia un modello deve dire cosa
+            # fa quando fallisce, e portare la issue in agent:blocked.
+            muti = [n for n, c in con_action
+                    if 'if: failure()' not in c or 'agent:blocked' not in c]
+            checker.group('{}: ogni job con un modello si dichiara rotto in '
+                          'agent:blocked se fallisce'.format(etichetta),
+                          muti, len(con_action))
+
         invocazioni = claude_invocations(text)
         if invocazioni:
             senza = [i for i, seg in enumerate(invocazioni, 1)
@@ -607,6 +680,14 @@ def check_security(checker):
             trovate.extend(m.group(0)[:12] + '...' for m in re.finditer(pattern, text))
         for m in CHIAVE_SEGRETA.finditer(text):
             valore = m.group(1).strip()
+            chiave = m.group(0).split(':')[0].strip().lstrip('- ').lower()
+            # id-token e' uno scope di permissions, non una credenziale: il suo
+            # valore e' write/read/none. Senza questa eccezione il controllo
+            # boccia il permesso che claude-code-action richiede, e la via
+            # breve per tornare verdi sarebbe togliere il permesso invece di
+            # correggere il controllo.
+            if chiave == 'id-token' and valore in ('write', 'read', 'none'):
+                continue
             if '${{' not in valore and valore not in ('inherit', '{}'):
                 trovate.append(m.group(0).strip()[:60])
         checker.check('{}: nessuna credenziale in chiaro (solo secrets.*)'.format(etichetta),

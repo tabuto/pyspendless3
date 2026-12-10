@@ -1,0 +1,114 @@
+# CI della PR verso main (task29-0, fase 5).
+#
+# Il progetto non usa un runner di test esterno ne' un linter: i test sono
+# script con una classe Checker, assert espliciti e sys.exit(0/1)
+# (CLAUDE.md, "Come si verifica"). Qui si lanciano esattamente quelli.
+name: ci
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# Un nuovo push sulla stessa PR rende superata la run in corso: si annulla,
+# cosi' la PR non ha due esiti in competizione.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    # Stessa guardia sull'autore degli altri workflow: la CI non usa segreti,
+    # ma una PR di un altro account non deve far girare la pipeline.
+    if: github.event.sender.login == 'tabuto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Database usa-e-getta del runner, mai data/ o .env.
+      DATABASE_URL: sqlite:///${{ runner.temp }}/ci.db
+    steps:
+      # fetch-depth 0: serve la storia per leggere la diff rispetto alla base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Python 3.9: e' la versione del venv del progetto e del server. Su 3.10+
+      # passerebbero annotazioni che in produzione si rompono.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      # In CI l'interprete e' quello di setup-python: il venv del progetto non
+      # sta nel repo (.gitignore), quindi qui non si usa il suo percorso.
+      # requirements.txt non e' pinnato: una release a monte puo' rendere rossa
+      # una PR che non c'entra. Da correggere con una decisione esplicita.
+      - name: Dipendenze
+        run: pip install -r pyspendless/requirements.txt
+
+      # Lo schema e il seme vanno prima delle suite: la suite del task19-0 legge
+      # il database e non lo crea.
+      - name: Seme del database usa-e-getta
+        run: python .github/scripts/seed_ci_db.py
+
+      - name: Suite di regressione
+        working-directory: pyspendless
+        run: |
+          python test/test_task19_0.py
+          python test/test_task22_0.py
+          python test/test_task23_0.py
+          python test/test_task26_0.py
+
+      # Il test del task in corso: si ricava dalle cartelle backlog/taskN-0-*
+      # toccate dalla PR. Se il test di quel task non esiste ancora, il passo
+      # lo dice e non fallisce: la fase che lo crea e' quella che lo rende
+      # obbligatorio.
+      - name: Test del task in corso
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          TASK=$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD" \
+            | sed -n 's#^backlog/task\([0-9][0-9]*\)-0-[^/]*/.*#\1#p' | sort -u)
+          if [ -z "$TASK" ]; then
+            echo "Nessuna cartella backlog/taskN-0-* toccata: nessun test del task da lanciare."
+            exit 0
+          fi
+          for N in $TASK; do
+            F="pyspendless/test/test_task${N}_0.py"
+            if [ -f "$F" ]; then
+              (cd pyspendless && python "test/test_task${N}_0.py")
+            else
+              echo "Il task ${N} non ha ancora un test: ${F} non esiste."
+            fi
+          done
+
+  # Solo sui branch dell'agente. Sulle PR scritte a mano il presidio e'
+  # CODEOWNERS, che chiede la review senza bloccare. Senza questo filtro la PR
+  # che introduce la pipeline, che tocca .github/workflows/, boccerebbe se
+  # stessa.
+  protetti:
+    if: startsWith(github.head_ref, 'agent/') && github.event.sender.login == 'tabuto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      # Lo script si prende dalla base, non dalla PR: se la PR potesse
+      # modificare il controllo, lo modificherebbe per non farsi bocciare, e il
+      # controllo non servirebbe a nulla. Se la base non ha ancora lo script
+      # (la PR che lo introduce), il passo fallisce: e' voluto.
+      - name: Path protetti
+        run: |
+          git diff --name-only --no-renames "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/modificati.txt"
+          git show "origin/${BASE_REF}:.github/scripts/check_protected_paths.py" > "$RUNNER_TEMP/check_protected_paths.py"
+          python3 "$RUNNER_TEMP/check_protected_paths.py" < "$RUNNER_TEMP/modificati.txt"

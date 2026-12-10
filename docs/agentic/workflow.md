@@ -74,19 +74,31 @@ il workflow commenta il motivo e ti elenca i comandi validi adesso. Un comando
 ignorato senza spiegazione è il modo più sicuro di far pensare che la pipeline
 sia rotta.
 
-## I due percorsi
+## Dove vive il lavoro
 
-Alla fine del triage la issue è **S**, **M** o **L**.
+Tutto quello che la pipeline produce per la issue `<n>` sta in
+**`issue/gh-<n>/`**: `spec.md` (dal piano che hai approvato) e
+`fasi/fase-0.md … fase-N.md`. La cartella si ricava dal numero della issue,
+che è l'unico identificatore presente in ogni passo — il branch è
+`agent/<n>-<slug>`, lo stato vive in un commento della issue `<n>`.
+`backlog/taskN-0-<slug>/` resta la convenzione dei task scritti a mano.
 
-- **S** — intervento piccolo: diventa una voce `MB-NNN` in
-  `backlog/00-task-minor-bugfix.md`, con la checklist eseguita dall'agente
-  principale. Niente cartella di task, niente file di fase.
-- **M / L** — task grande: nasce `backlog/taskN-0-<slug>/` con `taskN-spec.md`
-  (dal piano che hai approvato) e `fasi/fase-0.md … fase-N.md`, più la riga in
+Alla fine del triage la issue è **S**, **M** o **L**, e la taglia decide
+**quante fasi** ci sono, non dove stanno:
+
+- **S** — una sola fase di implementazione, più la voce `MB-NNN` in
+  `backlog/00-task-minor-bugfix.md`.
+- **M / L** — una fase per passo del piano, più la riga in
   `backlog/features.md`. Ogni voce della checklist punta al suo file di fase.
 
-**La fase 0 la scrive l'agente principale, non si delega**: è il metro di
-misura, e chi è misurato non tiene il metro.
+## Il passo che non è automatico
+
+**La fase 0 la scrivi tu**, sul branch, fra `agent:tasks-review` e il tuo
+`/approve`: `issue/gh-<n>/fasi/fase-0.md` e `pyspendless/test/test_gh<n>.py`.
+È il metro di misura, e chi è misurato non tiene il metro — per questo il
+`tasker` ha il divieto di scriverlo e per questo entrambi sono path protetti
+dalla CI. Senza quei due file il job `fasi` parte e la prima fase non ha un
+criterio di "fatto" che sia un exit code.
 
 ## Chi esegue
 

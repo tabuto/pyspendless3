@@ -7,7 +7,8 @@ Quarto passo della pipeline, fatto a mano su **una** fase.
 
 ## I cinque passi, in questo ordine
 
-1. **Leggi il file di fase** `backlog/taskN-0-<slug>/fasi/fase-<k>.md`: è il
+1. **Leggi il file di fase** `issue/gh-<n>/fasi/fase-<k>.md`, o
+   `backlog/taskN-0-<slug>/fasi/fase-<k>.md` per un task scritto a mano: è il
    mandato. "File che puoi toccare" è un elenco chiuso.
 2. **Lancia l'esecutore** indicato in "Chi" (`ps-py` o `ps-ui`) con il modello
    del suo profilo. Il prompt è il file di fase, non una sua parafrasi.

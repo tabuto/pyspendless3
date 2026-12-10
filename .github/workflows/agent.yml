@@ -195,8 +195,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             Leggi .claude/agents/tasker.md. Sulla issue #${{ needs.route.outputs.numero }}
-            prepara la checklist e, se la complessita' e' M o L, la cartella
-            backlog/taskN-0-<slug>/ con spec e fasi. Apri il branch
+            prepara la checklist e la cartella issue/gh-${{ needs.route.outputs.numero }}/
+            con spec.md e fasi/fase-1.md in avanti. NON scrivere fase-0.md e NON
+            scrivere pyspendless/test/test_gh${{ needs.route.outputs.numero }}.py:
+            sono il metro, li scrive l'utente al gate. Apri il branch
             agent/${{ needs.route.outputs.numero }}-<slug> e una PR draft verso main.
             Il piano approvato e' l'ultimo commento con il marker agent:plan.
           claude_args: "--max-turns 30 --allowedTools Read,Write,Edit,Glob,Grep,Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh pr create:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git status:*)"
@@ -240,11 +242,24 @@ jobs:
       - name: Database usa-e-getta
         run: echo "DATABASE_URL=sqlite:///$RUNNER_TEMP/agent-ci.db" >> "$GITHUB_ENV"
 
-      # "Fatto quando" e le regressioni usano il venv del progetto (Python 3.9).
+      # "Fatto quando" e le regressioni usano il venv del progetto (3.10, come
+      # il venv locale e il virtualenv del server: CLAUDE.md, "Ambiente").
       - name: Ambiente del progetto
         run: |
           python3 -m venv pyspendless/.venv
           pyspendless/.venv/bin/pip install -q -r pyspendless/requirements.txt
+
+      # Il seme va dopo il venv e prima di esegui. run_phases.py, dopo ogni
+      # fase, rigira le quattro suite di regressione, e test_task19_0.py LEGGE
+      # il database invece di crearselo: senza schema e' OperationalError, con
+      # lo schema e senza dati e' uno SkipTest. In entrambi i casi la verifica
+      # della fase fallisce per assenza di dati, l'escalation brucia i tre
+      # tentativi e la issue finisce in agent:blocked accusando l'agente di un
+      # difetto dell'infrastruttura. Si invoca col python del venv: le
+      # dipendenze stanno la', non nell'interprete di setup-python.
+      - name: Seme del database usa-e-getta
+        run: pyspendless/.venv/bin/python .github/scripts/seed_ci_db.py
+
       - name: CLI di Claude Code
         run: npm install -g @anthropic-ai/claude-code
       # Copia degli script fuori dal checkout, prima che esegui cambi branch. Lo

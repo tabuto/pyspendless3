@@ -73,6 +73,23 @@ jobs:
             echo "AGENT_ISSUE_LABELS=$LBL" >> "$GITHUB_ENV"
           fi
 
+      # Il dato di ripartenza (fasi/fase-4.md, sezione 7) sta nel commento di stato
+      # della issue. Lo step lo legge sempre, senza guardare il comando: il
+      # workflow porta il fatto, la decisione resta nel router.
+      - name: Stato di ripartenza della issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_DIRETTA: ${{ github.event.issue.pull_request == null && github.event.issue.number || '' }}
+        run: |
+          N="${AGENT_ISSUE:-$ISSUE_DIRETTA}"
+          if [ -z "$N" ]; then
+            exit 0
+          fi
+          R=$(python3 .github/scripts/run_phases.py ripartenza "$N" || true)
+          if [ -n "$R" ]; then
+            echo "AGENT_RIPARTENZA=$R" >> "$GITHUB_ENV"
+          fi
+
       - name: Decidi la transizione
         id: r
         env:
@@ -154,6 +171,7 @@ jobs:
       - name: Piano non riuscito
         if: failure()
         run: |
+          python3 .github/scripts/run_phases.py stato-blocco "$NUMERO" "$TRANSITORIO" piano || echo "stato di ripartenza non salvato" >&2
           gh issue edit "$NUMERO" --remove-label "$TRANSITORIO" --add-label agent:blocked
           gh issue comment "$NUMERO" --body "Il piano non e' stato generato: vedi il log del run. Per riprovare, /retry."
 
@@ -190,6 +208,7 @@ jobs:
       - name: Task non riusciti
         if: failure()
         run: |
+          python3 .github/scripts/run_phases.py stato-blocco "$NUMERO" "$TRANSITORIO" task || echo "stato di ripartenza non salvato" >&2
           gh issue edit "$NUMERO" --remove-label "$TRANSITORIO" --add-label agent:blocked
           gh issue comment "$NUMERO" --body "I task non sono stati generati: vedi il log del run. Per riprovare, /retry."
 
@@ -202,28 +221,49 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    outputs:
+      esito: ${{ steps.esito.outputs.esito }}
     env:
       GH_TOKEN: ${{ github.token }}
       NUMERO: ${{ needs.route.outputs.numero }}
       FASE: ${{ needs.route.outputs.fase }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Le regressioni girano su un database usa-e-getta del job, mai su .env.
+      DATABASE_URL: sqlite:///${{ runner.temp }}/agent-ci.db
     steps:
       - uses: actions/checkout@v4
-      # run_phases.py e' la Fase 4: fino ad allora questo step fallisce, e il
-      # fallimento porta la issue in agent:blocked come da spec.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.9'
-      - name: Esegui le fasi
-        run: python3 .github/scripts/run_phases.py "$NUMERO" "$FASE"
-      - name: Fasi non riuscite
-        if: failure()
+      # "Fatto quando" e le regressioni usano il venv del progetto (Python 3.9).
+      - name: Ambiente del progetto
         run: |
-          gh issue edit "$NUMERO" --remove-label agent:implementing --add-label agent:blocked
-          gh issue comment "$NUMERO" --body "L'implementazione si e' fermata: vedi il log del run. Per riprovare, /retry."
+          python3 -m venv pyspendless/.venv
+          pyspendless/.venv/bin/pip install -q -r pyspendless/requirements.txt
+      - name: CLI di Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      # Copia degli script fuori dal checkout, prima che esegui cambi branch. Lo
+      # step esito gira dopo quel cambio: se invocasse .github/scripts dal checkout,
+      # leggerebbe il codice del branch dell'agente, e una fase con .github/ nel
+      # perimetro potrebbe riscrivere il codice che la giudica.
+      - name: Copia gli script della pipeline
+        run: cp -r .github/scripts "$RUNNER_TEMP/scripts"
+      - id: esegui
+        name: Esegui le fasi
+        run: python3 .github/scripts/run_phases.py esegui "$NUMERO" "$FASE"
+      # Il router decide la transizione (phases:green / phases:blocked) e applica le
+      # label: qui si passa solo l'esito del passo sopra. Il job pr-ready legge l'output.
+      # Invoca la copia di RUNNER_TEMP, per il motivo scritto sopra.
+      - id: esito
+        name: Esito delle fasi
+        if: always() && steps.esegui.outcome != 'cancelled'
+        env:
+          ESEGUI_OUTCOME: ${{ steps.esegui.outcome }}
+        run: python3 "$RUNNER_TEMP/scripts/run_phases.py" esito "$NUMERO" "$ESEGUI_OUTCOME"
 
   pr-ready:
     needs: [route, fasi]
-    if: always() && needs.fasi.result == 'success' && github.event.sender.login == 'tabuto'
+    if: always() && needs.fasi.outputs.esito == 'phases:green' && github.event.sender.login == 'tabuto'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -243,4 +283,3 @@ jobs:
             exit 1
           fi
           gh pr ready "$PR"
-          gh issue edit "$NUMERO" --remove-label agent:implementing --add-label agent:pr-review

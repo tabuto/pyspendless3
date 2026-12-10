@@ -228,8 +228,11 @@ def complete(transitional):
     return STATI_TRANSITORI[transitional]
 
 
-def route(event_name, payload, issue_di_pr=None):
+def route(event_name, payload, issue_di_pr=None, ripartenza=None):
     """Dall'evento GitHub alla decisione, come dizionario di stringhe.
+
+    `ripartenza` e' il dato di stato letto dalla issue ("<stato> <job>", o None):
+    lo serve solo il ramo /retry, che senza non sa da dove riprendere.
 
     Lo stato sta sulla issue, mai sulla PR. Per gli eventi di una PR la issue
     viene dal ramo agent/<n>-<slug>: il workflow la risolve e la passa in
@@ -291,8 +294,18 @@ def route(event_name, payload, issue_di_pr=None):
         return out
 
     if job_o_motivo == 'retry':
-        out.update(azione='rifiuto', motivo='/retry: la ripartenza dallo stato bloccato '
-                                            'non e\' ancora implementata')
+        # Lo stato da cui si era bloccati non e' deducibile dal comando: lo porta
+        # il dato di ripartenza. Stato e job devono corrispondere come nella
+        # tabella dei passi, altrimenti il dato non e' affidabile e si rifiuta.
+        stato_ripreso, _, job_ripreso = (ripartenza or '').rpartition(' ')
+        ripresi = {'piano': 'agent:planning', 'task': 'agent:tasking',
+                   'fasi': 'agent:implementing'}
+        if not ripartenza or ripresi.get(job_ripreso) != stato_ripreso:
+            out.update(azione='rifiuto', motivo='/retry: non c\'e\' un punto di ripartenza '
+                                                'registrato su questa issue')
+            return out
+        out.update(azione='avvia', job=job_ripreso, rimuovi=stato,
+                   aggiungi=stato_ripreso)
         return out
 
     fase = parse_command(evento)
@@ -331,7 +344,10 @@ def main(argv):
         if os.environ.get('AGENT_ISSUE'):
             etichette = [l for l in os.environ.get('AGENT_ISSUE_LABELS', '').split(',') if l]
             issue_di_pr = (int(os.environ['AGENT_ISSUE']), etichette)
-        out = route(os.environ['GITHUB_EVENT_NAME'], payload, issue_di_pr)
+        # Il dato di ripartenza lo scrive lo step del workflow che lo legge dalla
+        # issue (run_phases.py ripartenza). Qui si legge e basta.
+        ripartenza = os.environ.get('AGENT_RIPARTENZA') or None
+        out = route(os.environ['GITHUB_EVENT_NAME'], payload, issue_di_pr, ripartenza)
         _scrivi_output(['{}={}'.format(k, str(v).replace('\n', ' '))
                         for k, v in sorted(out.items())])
         return 0

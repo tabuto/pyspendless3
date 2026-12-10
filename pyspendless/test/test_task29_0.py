@@ -719,6 +719,16 @@ INTESTAZIONE_INCOMPLETA = u"""# Fase 9 - prova
 **File che puoi toccare**: `.github/scripts/niente.py`.
 """
 
+# Il metro che l'utente scrive al gate: "Chi" e' l'agente principale, che non
+# ha profilo in .claude/agents/ e non e' eseguibile da run_phases.py.
+FASE_ZERO = u"""# Fase 0 - Metro di misura
+
+**Chi**: agente principale
+**Dipende da**: niente
+**Fatto quando**: cd pyspendless && .venv/bin/python test/test_gh10.py
+**File che puoi toccare**: `pyspendless/test/test_gh10.py` - **Nient'altro**
+"""
+
 
 def check_phases(checker):
     checker.section('phases -- esecutore delle fasi (fase-4)')
@@ -903,6 +913,47 @@ def check_phases(checker):
         checker.check('_carica_fasi risolve issue/gh-<n>/fasi dal numero della issue',
                       'issue/gh-99999/fasi' in messaggio.replace(os.sep, '/'),
                       messaggio or esito)
+
+    # 10. Il metro (F0) sta nel grafo ma non lo esegue il job. Il gate chiede
+    #     all'utente di scrivere issue/gh-<n>/fasi/fase-0.md, il cui "Chi" e'
+    #     l'agente principale: parse_phase gli lascia chi=None, e il controllo
+    #     "profilo eseguibile" dentro il ciclo faceva morire il job alla PRIMA
+    #     iterazione, prima di qualunque fase vera. Togliere fase-0 dal glob
+    #     non e' la soluzione: fase-1 dipende da F0, e senza F0 nel grafo
+    #     order_phases si rifiuta - ed e' giusto, perche' un'implementazione
+    #     senza metro non deve partire.
+    tmp0 = tempfile.mkdtemp(prefix='t29_f0_')
+    f0 = os.path.join(tmp0, 'fase-0.md')
+    with io.open(f0, 'w', encoding='utf-8') as fh:
+        fh.write(FASE_ZERO)
+    got, errore = _call(mod.parse_phase, f0)
+    checker.check('parse_phase: un fase-0.md con "Chi: agente principale" resta '
+                  'senza profilo (il metro non si delega)',
+                  not errore and isinstance(got, dict)
+                  and got.get('chi') is None and got.get('modello') is None,
+                  errore or got)
+    os.remove(f0)
+    os.rmdir(tmp0)
+
+    trovato = re.search(r'^def esegui\(.*?(?=^def )', sorgente, re.M | re.S)
+    corpo = trovato.group(0) if trovato else ''
+    checker.check('c\'e\' il corpo di esegui() da ispezionare', bool(corpo))
+    if corpo:
+        salto = re.search(r"\['k'\]\s*==\s*0", corpo)
+        guardia = corpo.find('profilo eseguibile')
+        checker.check('esegui() salta F0 PRIMA di pretendere un profilo eseguibile: '
+                      'il metro del gate non deve fermare il job alla prima fase',
+                      salto is not None and guardia != -1 and salto.start() < guardia,
+                      'salto={} guardia={}'.format(salto and salto.start(), guardia))
+    checker.check('il glob di _carica_fasi prende anche fase-0.md',
+                  "'fase-*.md'" in sorgente,
+                  'senza F0 nel grafo, "Dipende da: Fase 0" di fase-1 non risolve')
+    orfano = [{'k': 1, 'dipende_da': ['F0']}]
+    got, errore = _call(mod.order_phases, orfano)
+    checker.check('senza fase-0.md il job non parte: order_phases nomina F0 '
+                  'mancante (nessun metro, nessuna esecuzione)',
+                  bool(errore) and 'F0' in str(errore),
+                  errore or got)
 
     # 9. Il job che chiama esegui deve preparare il database, non solo nominarlo.
     #    _verifica rigira le quattro regressioni dopo OGNI fase, e

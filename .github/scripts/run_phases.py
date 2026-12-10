@@ -634,6 +634,16 @@ def esegui(issue, forzata=None):
     fasi = _carica_fasi(issue)
     try:
         for fase in fasi:
+            if fase['k'] == 0:
+                # Il metro non lo esegue il job: lo scrive l'utente al gate e
+                # lo eseguono i "Fatto quando" delle fasi e la CI della PR.
+                # Resta nel grafo perche' fase-1 dipende da lui: toglierlo dal
+                # glob farebbe fallire order_phases su una dipendenza orfana.
+                # Senza questo salto il job moriva qui, alla prima iterazione,
+                # perche' "Chi" del metro e' l'agente principale e non ha
+                # profilo - cioe' la pipeline non poteva eseguire nessuna issue.
+                print('== F0 e\' il metro: non si esegue, lo tiene l\'utente')
+                continue
             if fase['chi'] is None or fase['modello'] is None:
                 raise RuntimeError('F{}: "Chi" non nomina un profilo eseguibile'.format(fase['k']))
             fatte = load_state(issue)['fatte']

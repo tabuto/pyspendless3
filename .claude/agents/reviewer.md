@@ -17,7 +17,8 @@ editing.
 1. **Il perimetro.** `git diff --name-only origin/main...HEAD` contro i "File
    che puoi toccare" di ogni fase. Un file fuori perimetro è il primo rilievo,
    prima di qualunque discorso sulla qualità — anche se i test sono verdi.
-2. **Il metro.** `test/test_taskN_0.py`, `taskN-spec.md` e `CLAUDE.md` compaiono
+2. **Il metro.** `test/test_gh<n>.py` (o `test/test_taskN_0.py`), lo spec del
+   lavoro (`issue/gh-<n>/spec.md`, o `taskN-spec.md`) e `CLAUDE.md` compaiono
    nel diff? Allora è un rilievo **bloccante**: chi è misurato ha toccato il
    metro.
 3. **I test.** La sezione di ogni fase e le quattro suite di regressione di

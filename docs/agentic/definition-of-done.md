@@ -16,7 +16,8 @@ fase, eseguito **così com'è**, che esce con **0**.
 
 ```bash
 cd pyspendless
-.venv/bin/python test/test_taskN_0.py <sezione>
+.venv/bin/python test/test_gh<n>.py <sezione>      # lavoro nato da una issue
+.venv/bin/python test/test_taskN_0.py <sezione>    # task scritto a mano
 ```
 
 Se il comando sembra sbagliato, la fase si ferma e lo dice. Non si riscrive.
@@ -31,7 +32,8 @@ una fase è il contratto:
 - se un caso sembra sbagliato, **si ferma e lo dice**;
 - un test che passa perché hai cambiato il test non è un test che passa.
 
-Lo stesso vale per `taskN-spec.md` (è il contratto approvato al gate) e per
+Lo stesso vale per lo spec del lavoro — `issue/gh-<n>/spec.md`, o
+`taskN-spec.md` — (è il contratto approvato al gate) e per
 `CLAUDE.md`. Nessun file di fase può concedere quei tre: se compaiono in "File
 che puoi toccare", il controllo del perimetro li rifiuta comunque.
 

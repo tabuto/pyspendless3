@@ -179,6 +179,15 @@ Riferimento (letti solo se servono a un vincolo specifico):
   (*cosa e perché*) e `fasi/fase-0.md … fase-N.md` (*chi fa cosa e come si
   verifica*). Modello: `backlog/task26-0-labels/`,
   `backlog/task27-0-ricorrenti-attese/`.
+- **Il lavoro che nasce da una issue GitHub** (pipeline agentica del task29-0)
+  non sta in `backlog/`: sta in **`issue/gh-<n>/`**, con `spec.md`,
+  `fasi/fase-0.md … fase-N.md`, e il metro in
+  `pyspendless/test/test_gh<n>.py`. `<n>` è il numero della issue, l'unico
+  identificatore presente in ogni passo (il branch è `agent/<n>-<slug>`, lo
+  stato vive in un commento della issue): `run_phases.py` ricava la cartella da
+  quel numero invece di cercarla. Il giro completo è in
+  `docs/agentic/workflow.md`. In `backlog/` resta la voce `MB-NNN` o la riga in
+  `features.md`, che sono il registro di quello che si è fatto.
 
 ## Delega a subagent
 
@@ -203,7 +212,8 @@ nove in `.claude/agents/` che nominano un task (`ps-markup`, `ps-labels-py`,
 Due regole che rendono la delega sensata:
 
 1. **Il metro di misura si scrive prima, e non si delega.** La fase 0 di ogni
-   task produce `test/test_taskN_0.py` e i file di fase, *prima* di qualunque
+   task produce il test (`test/test_taskN_0.py`, o `test/test_gh<n>.py` se il
+   lavoro nasce da una issue) e i file di fase, *prima* di qualunque
    riga di implementazione. Delegare a un subagent la scrittura del proprio
    metro è il modo più diretto di ottenere un metro che dice sempre "fatto".
 2. **Un subagent non modifica il metro.** Se un caso di test gli sembra

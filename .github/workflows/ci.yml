@@ -67,28 +67,43 @@ jobs:
           python test/test_task23_0.py
           python test/test_task26_0.py
 
-      # Il test del task in corso: si ricava dalle cartelle backlog/taskN-0-*
-      # toccate dalla PR. Se il test di quel task non esiste ancora, il passo
-      # lo dice e non fallisce: la fase che lo crea e' quella che lo rende
-      # obbligatorio.
-      - name: Test del task in corso
+      # Il metro del lavoro in corso. Tre sorgenti, nessuna delle quali
+      # indovina: il nome del branch dell'agente (agent/<n>-<slug>, da cui
+      # test_gh<n>.py), la cartella issue/gh-<n>/ toccata dalla PR, e - per i
+      # task scritti a mano - backlog/taskN-0-* con test_taskN_0.py.
+      #
+      # La prima e' quella che conta: su un evento pull_request il checkout e'
+      # il merge con la base, quindi una PR dell'agente che tocca solo codice
+      # non mostra nessuna cartella nel diff. Ricavando il numero dal branch il
+      # metro gira comunque. Se il file non c'e' ancora il passo lo dice e non
+      # fallisce: la PR draft nasce prima che il metro sia scritto.
+      - name: Metro del lavoro in corso
         env:
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          TASK=$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD" \
-            | sed -n 's#^backlog/task\([0-9][0-9]*\)-0-[^/]*/.*#\1#p' | sort -u)
-          if [ -z "$TASK" ]; then
-            echo "Nessuna cartella backlog/taskN-0-* toccata: nessun test del task da lanciare."
+          MODIFICATI=$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")
+          {
+            echo "$HEAD_REF" \
+              | sed -n 's#^agent/\([0-9][0-9]*\)-.*#pyspendless/test/test_gh\1.py#p'
+            echo "$MODIFICATI" \
+              | sed -n 's#^issue/gh-\([0-9][0-9]*\)/.*#pyspendless/test/test_gh\1.py#p'
+            echo "$MODIFICATI" \
+              | sed -n 's#^backlog/task\([0-9][0-9]*\)-0-[^/]*/.*#pyspendless/test/test_task\1_0.py#p'
+          } | sort -u > "$RUNNER_TEMP/metri.txt"
+          if [ ! -s "$RUNNER_TEMP/metri.txt" ]; then
+            echo "Nessun metro da eseguire: la PR non nasce da una issue e non tocca backlog/taskN-0-*."
             exit 0
           fi
-          for N in $TASK; do
-            F="pyspendless/test/test_task${N}_0.py"
+          while read -r F; do
+            [ -z "$F" ] && continue
             if [ -f "$F" ]; then
-              (cd pyspendless && python "test/test_task${N}_0.py")
+              echo "== $F"
+              (cd pyspendless && python "${F#pyspendless/}")
             else
-              echo "Il task ${N} non ha ancora un test: ${F} non esiste."
+              echo "$F non esiste ancora: lo scrive il passo che lo rende obbligatorio."
             fi
-          done
+          done < "$RUNNER_TEMP/metri.txt"
 
   # Solo sui branch dell'agente. Sulle PR scritte a mano il presidio e'
   # CODEOWNERS, che chiede la review senza bloccare. Senza questo filtro la PR

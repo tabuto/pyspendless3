@@ -30,6 +30,12 @@ PROTETTI_REGEX = (
     # Il contratto approvato al gate: cambiarlo a meta' significa cambiare
     # cio' che si doveva ottenere.
     re.compile(r'^backlog/task\d+-0-[^/]+/task\d+-spec\.md$'),
+    # Gli stessi due, per il lavoro che nasce da una issue: il metro
+    # test_gh<n>.py e lo spec di issue/gh-<n>/. La cartella delle fasi NON e'
+    # protetta: una fase che chiarisce il proprio mandato e' lecita, cambiare
+    # il metro o il contratto no.
+    re.compile(r'^pyspendless/test/test_gh\d+\.py$'),
+    re.compile(r'^issue/gh-\d+/spec\.md$'),
 )
 
 

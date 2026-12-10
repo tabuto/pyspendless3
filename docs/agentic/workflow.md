@@ -97,8 +97,18 @@ Alla fine del triage la issue è **S**, **M** o **L**, e la taglia decide
 `/approve`: `issue/gh-<n>/fasi/fase-0.md` e `pyspendless/test/test_gh<n>.py`.
 È il metro di misura, e chi è misurato non tiene il metro — per questo il
 `tasker` ha il divieto di scriverlo e per questo entrambi sono path protetti
-dalla CI. Senza quei due file il job `fasi` parte e la prima fase non ha un
-criterio di "fatto" che sia un exit code.
+dalla CI.
+
+Senza `fase-0.md` il job `fasi` **non parte affatto**: `fase-1.md` dipende da
+`Fase 0`, e il caricamento si rifiuta nominando `F0` che manca. È voluto —
+un'implementazione senza metro non deve cominciare. Se invece manca solo
+`test_gh<n>.py`, il job parte e la prima fase è rossa sul suo "Fatto quando",
+che è un exit code e non un giudizio.
+
+`fase-0.md` sta nel grafo delle dipendenze ma **non lo esegue il job**: il suo
+"Chi" è l'agente principale, che non ha profilo in `.claude/agents/` e non è
+lanciabile da un runner. Il metro lo eseguono i "Fatto quando" delle fasi e la
+CI della PR.
 
 ## Chi esegue
 

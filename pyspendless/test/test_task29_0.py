@@ -799,6 +799,47 @@ def check_phases(checker):
                   '(i file non tracciati vanno contati)',
                   'diff' in sorgente and '--name-only' in sorgente)
 
+    # 9. La cartella delle fasi si RISOLVE dal numero della issue, non si cerca.
+    #    Il glob su backlog/task*-0-*/fasi pretendeva di trovarne una sola: in
+    #    questo repo ne trova una per task chiuso, e il job moriva prima della
+    #    prima fase. Il numero della issue, invece, la pipeline lo ha sempre.
+    carica = getattr(mod, '_carica_fasi', None)
+    checker.check('run_phases.py ha _carica_fasi', carica is not None)
+    if carica is not None:
+        esito, errore = _call(carica, 99999)
+        messaggio = str(errore or '')
+        checker.check('_carica_fasi risolve issue/gh-<n>/fasi dal numero della issue',
+                      'issue/gh-99999/fasi' in messaggio.replace(os.sep, '/'),
+                      messaggio or esito)
+
+    # 9. Il job che chiama esegui deve preparare il database, non solo nominarlo.
+    #    _verifica rigira le quattro regressioni dopo OGNI fase, e
+    #    test_task19_0.py legge il database invece di crearselo: senza seme la
+    #    verifica fallisce per assenza di dati, l'escalation brucia i tre
+    #    tentativi e la issue finisce in agent:blocked per un difetto che non e'
+    #    dell'agente. Il controllo gemello su ci.yml sta nella sezione 'ci': li
+    #    ho scritti in due fasi diverse, e questo mancava.
+    agent = read('.github', 'workflows', 'agent.yml') or ''
+    blocco = re.search(r'^  fasi:.*?(?=^  \w[\w-]*:|\Z)', agent, re.M | re.S)
+    fasi_job = blocco.group(0) if blocco else ''
+    checker.check('agent.yml ha un job fasi da ispezionare', bool(fasi_job))
+    if fasi_job:
+        checker.check('il job fasi prepara un database usa-e-getta via DATABASE_URL',
+                      'DATABASE_URL' in fasi_job,
+                      'le regressioni di _verifica non devono toccare il DB di .env')
+        posto_seme = fasi_job.find('seed_ci_db')
+        posto_esegui = fasi_job.find('run_phases.py esegui')
+        checker.check('il job fasi semina il database prima di eseguire le fasi',
+                      posto_seme != -1 and posto_esegui != -1
+                      and posto_seme < posto_esegui,
+                      'senza seme ogni fase e\' rossa su test_task19_0.py')
+        # Qui il venv del progetto SI: il job lo crea e ci installa le
+        # dipendenze. In ci.yml no, e la sezione 'ci' controlla l'opposto.
+        checker.check('il seme gira con l\'interprete del venv, dove stanno le dipendenze',
+                      re.search(r'\.venv/bin/python\s+\.github/scripts/seed_ci_db\.py',
+                                fasi_job) is not None,
+                      'con python3 di sistema e\' ModuleNotFoundError: sqlalchemy')
+
 
 # ===========================================================================
 # Sezione ci -- la CI della PR e i path protetti (fase-5)
@@ -812,6 +853,9 @@ PROTETTI = [
     (['pyspendless/repository.py', 'pyspendless/templates/ps-base.html'], False),
     (['pyspendless/test/test_task29_0.py'], True),
     (['backlog/task29-0-agentic-workflow/task29-spec.md'], True),
+    (['issue/gh-12/spec.md'], True),            # lo spec approvato al gate
+    (['pyspendless/test/test_gh12.py'], True),  # il metro del lavoro in corso
+    (['issue/gh-12/fasi/fase-1.md'], False),    # il mandato si puo' chiarire
     (['.github/workflows/agent.yml'], True),
     (['.github/workflows/ci.yml'], True),
     (['CLAUDE.md'], True),
@@ -839,10 +883,16 @@ def check_ci(checker):
     assenti = [s for s in REGRESSIONE if s not in ci]
     checker.group('ci.yml esegue le 4 suite di regressione di CLAUDE.md',
                   assenti, len(REGRESSIONE))
-    checker.check('ci.yml esegue il test del task in corso',
-                  'test_task29_0.py' in ci or re.search(r'test_task\$?\{?\w*N', ci)
-                  is not None or 'backlog/task' in ci,
-                  'dal nome del branch agent/<n>-<slug> o dalla cartella toccata')
+    # Il nome del branch e' la sorgente che conta: su un evento pull_request il
+    # checkout e' il merge con la base, quindi una PR dell'agente che tocca solo
+    # codice non mostra nessuna cartella nel diff e il metro non girerebbe.
+    deriva_dal_branch = [l for l in ci.splitlines() if 'test_gh' in l and 'agent/' in l]
+    checker.check('ci.yml ricava il metro dal nome del branch agent/<n>-<slug>',
+                  '${{ github.head_ref }}' in ci and bool(deriva_dal_branch),
+                  'dalla sola cartella toccata il metro di una PR di codice non gira')
+    checker.check('ci.yml esegue anche il metro dei task scritti a mano',
+                  'backlog/task' in ci and 'test_task' in ci,
+                  'test_taskN_0.py per le PR che toccano backlog/taskN-0-*')
     # 3.10 e non 3.9: il venv del progetto e il virtualenv del server
     # PythonAnywhere sono entrambi 3.10.12, verificati il 2026-12-10. La riga
     # di CLAUDE.md che dice 3.9.6 e' vecchia, ed e' quella che ha fatto nascere

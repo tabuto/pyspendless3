@@ -24,12 +24,20 @@ PROTETTI_PREFISSO = ('.github/workflows/', 'docs/agentic/')
 PROTETTI_ESATTI = ('CLAUDE.md',)
 PROTETTI_REGEX = (
     # Il test del task in corso e' il metro di misura: chi e' misurato non lo
-    # tiene. Vale per tutte le suite test_taskN_0.py, non solo per quella del
-    # task aperto, perche' lo script non sa quale task e' in corso.
-    re.compile(r'^pyspendless/test/test_task\d+_0\.py$'),
+    # tiene. Vale per QUALUNQUE file sotto test/, non solo per la suite del task
+    # aperto: lo script non sa quale task e' in corso, e un agente non ha motivo
+    # di toccare un test, nemmeno per cancellarlo. Le due cifre separate sono
+    # volute (test_task1_3.py conta quanto test_task29_0.py).
+    #
+    # Queste tre righe devono dire la STESSA cosa di PROTETTI in run_phases.py:
+    # quello e' il perimetro di una fase, questo e' il blocco in CI. Finche' il
+    # modulo deve restare autonomo - la CI lo legge dal branch di base con
+    # git show, quindi non puo' importare nulla - l'unico modo di tenerli
+    # allineati e' il metro, che li confronta su una tabella di percorsi.
+    re.compile(r'^pyspendless/test/test_task\d+_\d+\.py$'),
     # Il contratto approvato al gate: cambiarlo a meta' significa cambiare
     # cio' che si doveva ottenere.
-    re.compile(r'^backlog/task\d+-0-[^/]+/task\d+-spec\.md$'),
+    re.compile(r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$'),
     # Gli stessi due, per il lavoro che nasce da una issue: il metro
     # test_gh<n>.py e lo spec di issue/gh-<n>/. La cartella delle fasi NON e'
     # protetta: una fase che chiarisce il proprio mandato e' lecita, cambiare

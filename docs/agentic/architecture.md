@@ -77,9 +77,12 @@ selezionabili, così che una fase abbia come criterio di "fatto" un exit code.
 I dettagli e le quattro suite di regressione stanno in `CLAUDE.md`
 ("Come si verifica") e in [`definition-of-done.md`](definition-of-done.md).
 
-`pyspendless/test/test_task1_3.py` è **già rosso** e non fa parte della
-regressione: il suo `sys.path.insert` aggiunge `test/` invece di `pyspendless/`.
-Non è colpa di chi se lo trova davanti.
+`pyspendless/test/test_task1_3.py` è stato **rimosso** il 2026-12-10 (MB-014):
+non aveva assert né `sys.exit`, quindi dava exit 0 qualunque cosa accadesse, e
+apriva il database di `.env` scrivendoci davvero.
+
+Il flusso che mostrava — whitelist e creazione di account e categorie al primo
+login, `UserRepository.create_user_from_oauth` — **non ha copertura**: issue #9.
 
 In `tools/` ci sono 13 script di supporto (build del CSS, sonde UI, controlli di
 parità): si guardano prima di scriverne uno nuovo.

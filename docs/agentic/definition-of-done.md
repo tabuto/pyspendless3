@@ -59,8 +59,9 @@ cd pyspendless
 .venv/bin/python test/test_task26_0.py
 ```
 
-Nessuna di queste passa da verde a rosso. `test/test_task1_3.py` **non** ne fa
-parte: è già rosso per un `sys.path.insert` sbagliato.
+Nessuna di queste passa da verde a rosso. Sono quattro: non ce n'è una quinta
+da cercare. (`test/test_task1_3.py` è stato rimosso il 2026-12-10: non aveva
+assert e dava exit 0 sempre — MB-014.)
 
 Prima di dichiarare chiusa una fase si rieseguono anche le **sezioni delle fasi
 precedenti**: una fase che rompe quella prima non è finita.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Esecutore delle fasi della pipeline agentica (task29-0, fase-4).
 
-Prende la cartella backlog/taskN-0-<slug>/fasi/ del branch agent/<n>-<slug> ed
+Prende la cartella issue/gh-<n>/fasi/ del branch agent/<n>-<slug> ed
 esegue le fasi una per volta, nell'ordine delle dipendenze, fermandosi al primo
 muro. Ogni fase e' il file stesso dato come prompt a `claude -p`, con il profilo
 di "Chi" come system prompt. Il successo non e' il giudizio dell'agente: e' l'exit
@@ -65,6 +65,11 @@ MAX_TURNS = '40'
 PROTETTI = [
     r'^pyspendless/test/test_task\d+_\d+\.py$',
     r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$',
+    # Il metro e lo spec del lavoro della pipeline: stesse ragioni, percorsi
+    # nuovi. Senza queste due righe un agente potrebbe riscrivere il test che
+    # lo misura e lo spec che hai approvato al gate.
+    r'^pyspendless/test/test_gh\d+\.py$',
+    r'^issue/gh-\d+/spec\.md$',
     r'^CLAUDE\.md$',
 ]
 
@@ -600,20 +605,33 @@ def _vai_al_branch(issue):
     _git('checkout', '-B', branch, 'origin/' + branch)
 
 
-def _carica_fasi():
-    cartelle = sorted(glob.glob(os.path.join(ROOT, 'backlog', 'task*-0-*', 'fasi')))
-    if len(cartelle) != 1:
-        raise RuntimeError('attesa una sola cartella backlog/task*-0-*/fasi, trovate {}'.format(
-            len(cartelle)))
-    fasi = [parse_phase(p) for p in sorted(glob.glob(os.path.join(cartelle[0], 'fase-*.md')))]
-    return order_phases(fasi)
+def _carica_fasi(issue):
+    """Le fasi della issue: issue/gh-<n>/fasi/fase-*.md, risolte dal numero.
+
+    Il numero della issue e' l'unico identificatore che la pipeline porta da
+    capo a fondo: il branch e' agent/<n>-<slug>, lo stato vive in un commento
+    della issue <n>, e la cartella delle fasi e' issue/gh-<n>. Prima si cercava
+    backlog/task*-0-*/fasi con un glob, pretendendo di trovarne una sola: in un
+    repo con una storia ne trova una per ogni task chiuso (qui cinque), e il
+    job moriva prima della prima fase. Un dato che la pipeline conosce non si
+    indovina.
+    """
+    cartella = os.path.join(ROOT, 'issue', 'gh-{}'.format(int(issue)), 'fasi')
+    relativa = os.path.relpath(cartella, ROOT)
+    if not os.path.isdir(cartella):
+        raise RuntimeError('manca {}: il passo task non l\'ha creata, oppure il '
+                           'branch non e\' quello della issue'.format(relativa))
+    percorsi = sorted(glob.glob(os.path.join(cartella, 'fase-*.md')))
+    if not percorsi:
+        raise RuntimeError('{} non contiene nessun fase-*.md'.format(relativa))
+    return order_phases([parse_phase(p) for p in percorsi])
 
 
 def esegui(issue, forzata=None):
     """Esegue le fasi del branch dell'issue. Su errore, lo stato dice da dove ripartire."""
     _controlla_albero()
     _vai_al_branch(issue)
-    fasi = _carica_fasi()
+    fasi = _carica_fasi(issue)
     try:
         for fase in fasi:
             if fase['chi'] is None or fase['modello'] is None:

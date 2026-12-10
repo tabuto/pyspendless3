@@ -2,12 +2,17 @@
 
 **Chi**: subagent **`ps-py`** / **`ps-ui`** / **agente principale**.
 **Dipende da**: `Fase <k>` (<cosa deve essere vero>), oppure `niente`.
-**Fatto quando**: `cd pyspendless && .venv/bin/python test/test_taskN_0.py <sezione>`
+**Fatto quando**: `cd pyspendless && .venv/bin/python test/test_gh<n>.py <sezione>`
 esce con **exit code 0**, le sezioni delle fasi precedenti restano verdi, e le
 quattro suite di regressione di `CLAUDE.md` restano verdi.
 **File che puoi toccare**: `<path/uno.py>`, `<path/due.html>`. **Nient'altro** —
 non <il file di un'altra fase>, non il test, non `CLAUDE.md`.
-**Riferimento**: [taskN-spec.md](../taskN-spec.md) → "<sezione della specifica>".
+**Riferimento**: [spec.md](../spec.md) → "<sezione della specifica>".
+
+> Il lavoro che nasce da una issue sta in `issue/gh-<n>/`: il metro è
+> `test/test_gh<n>.py` e la specifica è `../spec.md`. Per un task scritto a
+> mano in `backlog/taskN-0-<slug>/` sono `test/test_taskN_0.py` e
+> `../taskN-spec.md`.
 
 ## Il mandato
 

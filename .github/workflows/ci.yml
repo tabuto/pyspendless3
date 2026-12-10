@@ -26,9 +26,6 @@ jobs:
     if: github.event.sender.login == 'tabuto'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # Database usa-e-getta del runner, mai data/ o .env.
-      DATABASE_URL: sqlite:///${{ runner.temp }}/ci.db
     steps:
       # fetch-depth 0: serve la storia per leggere la diff rispetto alla base.
       - uses: actions/checkout@v4
@@ -47,6 +44,13 @@ jobs:
       # una PR che non c'entra. Da correggere con una decisione esplicita.
       - name: Dipendenze
         run: pip install -r pyspendless/requirements.txt
+
+      # Database usa-e-getta del runner, mai data/ o .env. RUNNER_TEMP si usa
+      # come variabile di shell e non come espressione ${{ runner.temp }}: il
+      # contesto runner non esiste ancora quando GitHub valuta env a livello di
+      # job, e il workflow viene rifiutato prima di partire.
+      - name: Database usa-e-getta
+        run: echo "DATABASE_URL=sqlite:///$RUNNER_TEMP/ci.db" >> "$GITHUB_ENV"
 
       # Lo schema e il seme vanno prima delle suite: la suite del task19-0 legge
       # il database e non lo crea.

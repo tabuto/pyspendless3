@@ -228,13 +228,18 @@ jobs:
       NUMERO: ${{ needs.route.outputs.numero }}
       FASE: ${{ needs.route.outputs.fase }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      # Le regressioni girano su un database usa-e-getta del job, mai su .env.
-      DATABASE_URL: sqlite:///${{ runner.temp }}/agent-ci.db
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.9'
+      # Le regressioni girano su un database usa-e-getta del job, mai su .env.
+      # RUNNER_TEMP si usa come variabile di shell e non come espressione
+      # ${{ runner.temp }}: il contesto runner non esiste ancora quando GitHub
+      # valuta env a livello di job, e il workflow viene rifiutato prima di partire.
+      - name: Database usa-e-getta
+        run: echo "DATABASE_URL=sqlite:///$RUNNER_TEMP/agent-ci.db" >> "$GITHUB_ENV"
+
       # "Fatto quando" e le regressioni usano il venv del progetto (Python 3.9).
       - name: Ambiente del progetto
         run: |

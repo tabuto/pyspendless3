@@ -28,7 +28,10 @@ concurrency:
 jobs:
   route:
     if: github.event.sender.login == 'tabuto'
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
+    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
+    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -215,7 +218,10 @@ jobs:
   fasi:
     needs: route
     if: needs.route.outputs.job == 'fasi' && github.event.sender.login == 'tabuto'
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
+    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
+    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
     permissions:
       contents: write

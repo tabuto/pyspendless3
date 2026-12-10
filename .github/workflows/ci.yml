@@ -24,7 +24,10 @@ jobs:
     # Stessa guardia sull'autore degli altri workflow: la CI non usa segreti,
     # ma una PR di un altro account non deve far girare la pipeline.
     if: github.event.sender.login == 'tabuto'
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
+    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
+    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       # fetch-depth 0: serve la storia per leggere la diff rispetto alla base.
@@ -94,7 +97,10 @@ jobs:
   # stessa.
   protetti:
     if: startsWith(github.head_ref, 'agent/') && github.event.sender.login == 'tabuto'
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 e non ubuntu-latest: questo job installa Python 3.9, che
+    # non esiste piu' nel manifest dei runner Ubuntu recenti (26.04).
+    # Il progetto gira su 3.9 (CLAUDE.md), quindi la CI deve provare 3.9.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     env:
       BASE_REF: ${{ github.base_ref }}

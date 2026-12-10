@@ -298,8 +298,8 @@ def route(event_name, payload, issue_di_pr=None, ripartenza=None):
         # il dato di ripartenza. Stato e job devono corrispondere come nella
         # tabella dei passi, altrimenti il dato non e' affidabile e si rifiuta.
         stato_ripreso, _, job_ripreso = (ripartenza or '').rpartition(' ')
-        ripresi = {'piano': 'agent:planning', 'task': 'agent:tasking',
-                   'fasi': 'agent:implementing'}
+        ripresi = {'triage': 'agent:triaged', 'piano': 'agent:planning',
+                   'task': 'agent:tasking', 'fasi': 'agent:implementing'}
         if not ripartenza or ripresi.get(job_ripreso) != stato_ripreso:
             out.update(azione='rifiuto', motivo='/retry: non c\'e\' un punto di ripartenza '
                                                 'registrato su questa issue')

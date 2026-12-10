@@ -135,9 +135,15 @@ locale è rosso con `no such table: User` se quel database è vuoto o assente, e
 è una questione di ambiente, non una regressione. Le altre tre sono
 autosufficienti. In CI il problema non esiste perché il seme gira prima.
 
-`test/test_task1_3.py` è **già rosso** (`ModuleNotFoundError: No module named
-'conf'`: il suo `sys.path.insert` aggiunge `test/` invece di `pyspendless/`).
-Non fa parte della regressione e non è colpa di chi se lo trova davanti.
+`test/test_task1_3.py` **non esiste più** (rimosso il 2026-12-10, MB-014): era
+uno script dimostrativo senza assert e senza `sys.exit`, quindi dava exit 0
+qualunque cosa accadesse, e apriva il database di `.env` scrivendoci davvero.
+Un file in `test/` che dà sempre 0 è peggio di un file assente.
+
+**Quello che misurava resta scoperto**: `UserRepository.create_user_from_oauth`
+— whitelist, creazione di account e categorie al primo login — non ha nessun
+test. È la issue #9. Chi tocca quel codice non ha una rete: se ne scrive una, il
+modello è `test_task26_0.py` e il database è in-memory.
 
 ## File `.md` di progetto e ordine di lettura
 

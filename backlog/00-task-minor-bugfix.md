@@ -56,6 +56,7 @@ il rimando.
 | MB-011 | bug | Skill Alexa: le categorie dell'utente caricate a runtime come entità dinamiche, non scolpite nell'interaction model | alta | RISOLTA |
 | MB-012 | bug | Dark mode: testo scuro su fondo scuro nel campo labels — lo skin di Tom Select sta in un `@layer`, il CSS del CDN no | media | RISOLTA |
 | MB-013 | evolutiva | MCP/Alexa: dedurre il movimento ricorrente da categoria + wallet, così una spesa dettata a voce chiude la proposta del task27-0 | bassa | APERTA |
+| MB-014 | bug | `test_task1_3.py` dà exit 0 qualunque cosa accada e scrive sul database di `.env`: rimosso, la copertura vera è la issue #9 | media | RISOLTA |
 
 ## Aperte
 
@@ -139,6 +140,51 @@ della skill: è una riga nella costruzione del movimento, e il tool
 `add_movement` non cambia firma. Un template senza `due_day` resta comunque
 collegabile: la deduzione non guarda lo stato della proposta, solo la coppia
 categoria/wallet.
+
+### MB-014 — `test_task1_3.py` non misurava niente · risolta il 2026-12-10
+
+- **Tipo**: bug
+- **File toccati**: `pyspendless/test/test_task1_3.py` (rimosso), `CLAUDE.md`,
+  `docs/agentic/architecture.md`, `docs/agentic/definition-of-done.md`,
+  `.claude/skills/run-phase/SKILL.md`, `.github/scripts/run_phases.py`
+  (le note che lo descrivevano come "già rosso")
+
+**Problema** — il file era noto come "il test rosso del repo", e la issue #7
+chiedeva di correggerne il `sys.path.insert`, che aggiunge `test/` invece di
+`pyspendless/`. Guardandolo, il path era il meno:
+
+1. **nessun assert e nessun `sys.exit`**: ogni eccezione è catturata e
+   stampata, e `__main__` chiama la funzione e termina. Corretto il path,
+   l'exit code sarebbe stato 0 *anche se tutto fosse fallito*. Il criterio
+   "exit code 0" su quel file non misurava niente;
+2. **apriva il database di `.env`**: `get_db_session()`, non uno SQLite
+   in-memory come le altre suite. Il primo scenario passa l'email reale del
+   proprietario con un `sub` finto, e poiché `create_user_from_oauth` cerca
+   per email prima che per `google_id`, trovava l'utente vero e gli
+   **sovrascriveva il `google_id`**, committando. Su un database senza quella
+   email creava invece un account e le categorie di default: spazzatura
+   persistente;
+3. dipendeva dalla whitelist del database locale.
+
+Non era un test: era lo script dimostrativo scritto quando il task1-3 venne
+implementato, finito in `test/` per inerzia. Un file in `test/` che dà sempre 0
+è peggio di un file assente, perché prima o poi qualcuno lo conta come
+copertura.
+
+**Decisione** — rimosso. Non perché "coperto da altre suite": **non lo è da
+nessuna**. Gli altri riscontri di "whitelist" nelle suite sono omonimie
+(`test_task19_0.py` verifica gli id DOM della pagina di amministrazione,
+`test_task23_0.py:369` la whitelist dei `redirect_uri` del server OAuth per
+Alexa). La copertura vera di `UserRepository.create_user_from_oauth` è la
+**issue #9**, che non è una S: è il percorso di autenticazione, la stessa area
+dei tre findings di priorità Alta di `backlog/task24-0-auth-assessment.md`.
+
+**Note / casi limite** — la rimozione è stata fatta a mano e non dalla
+pipeline: il perimetro di `run_phases.py` protegge
+`^pyspendless/test/test_task\d+_\d+\.py$`, quindi nessun agente poteva toccare
+quel file, nemmeno per cancellarlo. Nel verificarlo è emerso che
+`check_protected_paths.py` protegge soltanto `test_task\d+_0\.py`: i due presidi
+non concordano su cosa sia il metro, ed è un difetto a parte.
 
 ### MB-012 — Dark mode: il campo labels scriveva scuro su scuro · risolta il 2026-11-11
 

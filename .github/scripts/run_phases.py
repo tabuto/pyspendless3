@@ -42,15 +42,15 @@ AGENTS = os.path.join(ROOT, '.claude', 'agents')
 # Il router si carica per path dal file fratello, e lo si fa al momento
 # dell'import: cosi' la versione usata e' quella del branch di default, letta
 # prima che esegui() cambi branch. Con sys.path.insert il modulo si cercherebbe
-# nella cartella sbagliata: e' l'errore che tiene rosso test_task1_3.py.
+# nella cartella sbagliata: e' l'errore per cui test_task1_3.py era rosso
+# (rimosso il 2026-12-10, MB-014; la trappola resta).
 _SPEC_ROUTER = importlib.util.spec_from_file_location(
     'agent_router', os.path.join(HERE, 'agent_router.py'))
 router = importlib.util.module_from_spec(_SPEC_ROUTER)
 _SPEC_ROUTER.loader.exec_module(router)
 
-# Le quattro suite di regressione di CLAUDE.md. test_task1_3.py e' esclusa di
-# proposito: e' gia' rossa per un sys.path sbagliato, non per colpa di chi la
-# trova davanti.
+# Le quattro suite di regressione di CLAUDE.md. Sono quattro: non ce n'e' una
+# quinta da cercare (test_task1_3.py e' stato rimosso il 2026-12-10, MB-014).
 REGRESSIONE = ['test_task19_0.py', 'test_task22_0.py', 'test_task23_0.py',
                'test_task26_0.py']
 

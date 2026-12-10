@@ -20,7 +20,7 @@ Quarto passo della pipeline, fatto a mano su **una** fase.
    for t in 19 22 23 26; do .venv/bin/python test/test_task${t}_0.py || echo "ROSSO: $t"; done
    ```
 
-   `test_task1_3.py` non ne fa parte: è già rosso.
+   Sono quattro: non ce n'è una quinta da cercare.
 5. **Verifica il perimetro** e solo allora committa:
 
    ```bash

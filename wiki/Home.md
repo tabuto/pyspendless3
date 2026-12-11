@@ -333,7 +333,7 @@ gunicorn -w 2 "pyspendless.app:app"
 | `GET` | `/dashboard/yearly` | Yearly dashboard |
 | `GET` | `/reports` | Annual PDF report |
 | `GET` | `/onboarding` | New user onboarding |
-| `GET` | `/version` | Application version |
+| `GET` | `/version` | Application version (`version`) and Python interpreter version (`python`) |
 
 ### Settings
 

@@ -20,6 +20,7 @@ except ImportError:
     import oauth_server
 
 import os
+import platform
 import logging
 import traceback
 from authlib.integrations.flask_client import OAuth
@@ -145,10 +146,14 @@ def check_maintenance_mode():
 @app.route("/version", methods=['GET'])
 def version():
     """
-    Ritorna la versione dell'applicazione.
+    Ritorna la versione dell'applicazione e dell'interprete Python che la esegue.
     Endpoint pubblico: nessuna autenticazione richiesta.
+
+    Il campo python serve a leggere l'interprete di produzione senza aprire una
+    console su PythonAnywhere: solo il numero di versione, niente percorsi né
+    dati d'ambiente, perché l'endpoint non è autenticato.
     """
-    return jsonify({'version': _APP_VERSION}), 200
+    return jsonify({'version': _APP_VERSION, 'python': platform.python_version()}), 200
 
 @app.route("/")
 def index():

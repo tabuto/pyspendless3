@@ -6,8 +6,25 @@ fa fallire il check. Riceve la lista dei file modificati dalla PR su stdin
 (una riga per path, da `git diff --name-only --no-renames`) e stampa le
 violazioni. Exit 0 se non ce ne sono, 1 altrimenti.
 
-La logica e' in `protected_violations`, pura: la sezione `ci` del test la
-verifica senza rete e senza un repo finto.
+Il giudizio e' **per commit, non sul diff appiattito** della PR. Ogni commit
+di fase porta la fase nel soggetto (`[#<issue>][F<k>]`, lo scrive
+`run_phases.commit_message`), e questo basta a distinguere chi esegue da chi
+no:
+
+- **commit di fase** -> nessun path protetto, mai. E' l'esecutore: se potesse
+  toccare il metro, avrebbe il modo piu' diretto di dichiararsi riuscito.
+- **ogni altro commit** -> l'aggiunta dei due file che la pipeline deve creare
+  da se' e' lecita (il contratto che scrive il `tasker`, il metro che l'utente
+  scrive al gate); la modifica e la cancellazione no, e di nessun altro path
+  protetto si puo' nemmeno creare.
+
+Senza questa distinzione il presidio bocciava la pipeline per i file che la
+pipeline deve creare: `issue/gh-10/spec.md` risultava violazione sulla PR
+della prima issue pilota.
+
+La logica e' pura - `protected_violations`, `judge_commit`, `parse_stream`,
+`stream_violations` - e la sezione `ci` del test la verifica senza rete e
+senza un repo finto.
 """
 
 import posixpath
@@ -20,30 +37,43 @@ import sys
 # prefisso scritto male, rende la scelta leggibile e verificabile.
 ECCEZIONI = ('docs/agentic/runs.md',)
 
-PROTETTI_PREFISSO = ('.github/workflows/', 'docs/agentic/')
+# pyspendless/test/ per prefisso, non per forma del nome: il metro non e' solo
+# il file di test, sono anche i dati su cui gira. fixtures/labels_cases.json
+# porta i 116 casi di test_task26_0.py e il totale atteso viene dalla fixture
+# stessa: svuotandola la suite dice "OK (0/0 casi)" nove volte e resta verde.
+# Il commento qui sotto dichiarava gia' di valere per qualunque file sotto
+# test/; la regex, invece, prendeva solo due forme di nome.
+PROTETTI_PREFISSO = ('pyspendless/test/', '.github/workflows/', 'docs/agentic/')
 PROTETTI_ESATTI = ('CLAUDE.md',)
+# Questo elenco e PROTETTI in run_phases.py devono dire la STESSA cosa: quello
+# e' il perimetro di una fase, questo e' il blocco in CI. Il modulo deve
+# restare autonomo - la CI lo legge dal branch di base con git show, quindi non
+# puo' importare nulla - percio' l'unico modo di tenerli allineati e' il metro,
+# che li confronta su una tabella di percorsi.
 PROTETTI_REGEX = (
-    # Il test del task in corso e' il metro di misura: chi e' misurato non lo
-    # tiene. Vale per QUALUNQUE file sotto test/, non solo per la suite del task
-    # aperto: lo script non sa quale task e' in corso, e un agente non ha motivo
-    # di toccare un test, nemmeno per cancellarlo. Le due cifre separate sono
-    # volute (test_task1_3.py conta quanto test_task29_0.py).
-    #
-    # Queste tre righe devono dire la STESSA cosa di PROTETTI in run_phases.py:
-    # quello e' il perimetro di una fase, questo e' il blocco in CI. Finche' il
-    # modulo deve restare autonomo - la CI lo legge dal branch di base con
-    # git show, quindi non puo' importare nulla - l'unico modo di tenerli
-    # allineati e' il metro, che li confronta su una tabella di percorsi.
-    re.compile(r'^pyspendless/test/test_task\d+_\d+\.py$'),
     # Il contratto approvato al gate: cambiarlo a meta' significa cambiare
-    # cio' che si doveva ottenere.
+    # cio' che si doveva ottenere. Vale per i task scritti a mano...
     re.compile(r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$'),
-    # Gli stessi due, per il lavoro che nasce da una issue: il metro
-    # test_gh<n>.py e lo spec di issue/gh-<n>/. La cartella delle fasi NON e'
+    # ...e per il lavoro che nasce da una issue. La cartella delle fasi NON e'
     # protetta: una fase che chiarisce il proprio mandato e' lecita, cambiare
     # il metro o il contratto no.
-    re.compile(r'^pyspendless/test/test_gh\d+\.py$'),
     re.compile(r'^issue/gh-\d+/spec\.md$'),
+)
+
+# Il soggetto che scrive run_phases.commit_message: '[#<issue>][F<k>] <titolo>'.
+# La forma e' ricopiata qui perche' il modulo non puo' importare run_phases, e
+# il metro confronta le due: se il prefisso cambia da una parte sola, quel
+# controllo diventa rosso invece di spegnere il presidio in silenzio.
+RE_COMMIT_FASE = re.compile(r'^\[#\d+\]\[F\d+\]')
+
+# I due soli file che la pipeline deve CREARE da se': il contratto, che il
+# tasker scrive dal piano approvato, e il metro, che l'utente scrive al gate
+# prima di /approve. In un commit che non e' di una fase, aggiungerli e'
+# lecito; modificarli o cancellarli no. Per ogni altro path protetto non c'e'
+# eccezione: nemmeno crearlo (un workflow nuovo e' un workflow).
+CREABILI = (
+    re.compile(r'^issue/gh-\d+/spec\.md$'),
+    re.compile(r'^pyspendless/test/test_gh\d+\.py$'),
 )
 
 
@@ -56,25 +86,107 @@ def _normalizza(path):
     return posixpath.normpath(path.strip().replace('\\', '/'))
 
 
-def protected_violations(changed):
-    """I path protetti fra quelli modificati. Lista vuota = nessuna violazione."""
+def _stato_e_path(voce):
+    """Da 'A\tpath' a ('A', 'path').
+
+    Una voce senza stato si giudica come modifica: un input che non si capisce
+    non deve diventare un permesso.
+    """
+    if '\t' in voce:
+        stato, _, resto = voce.partition('\t')
+        stato = (stato.strip().upper() or 'M')[:1]
+        return stato, resto
+    return 'M', voce
+
+
+def _protetto(p):
+    if p in ECCEZIONI:
+        return False
+    return (p in PROTETTI_ESATTI
+            or p.startswith(PROTETTI_PREFISSO)
+            or any(r.match(p) for r in PROTETTI_REGEX))
+
+
+def protected_violations(changed, fase=True):
+    """I path protetti fra quelli toccati. Lista vuota = nessuna violazione.
+
+    `changed` sono righe 'STATUS\tpath' (git diff/log --name-status) oppure
+    semplici path. `fase=True` e' il criterio dell'esecutore - nessun path
+    protetto, mai - ed e' il default: chi chiama senza dire niente ottiene il
+    giudizio piu' severo.
+    """
     violazioni = []
     for raw in changed:
         if not raw.strip():
             continue
-        p = _normalizza(raw)
-        if p in ECCEZIONI:
+        stato, grezzo = _stato_e_path(raw)
+        p = _normalizza(grezzo)
+        if not _protetto(p):
             continue
-        if (p in PROTETTI_ESATTI
-                or p.startswith(PROTETTI_PREFISSO)
-                or any(r.match(p) for r in PROTETTI_REGEX)):
-            violazioni.append(p)
+        if not fase and stato == 'A' and any(r.match(p) for r in CREABILI):
+            continue
+        violazioni.append(p)
     return violazioni
+
+
+def is_phase_commit(soggetto):
+    """Vero se il soggetto e' quello di un commit scritto da una fase."""
+    return RE_COMMIT_FASE.match((soggetto or '').strip()) is not None
+
+
+def judge_commit(soggetto, changed):
+    """Le violazioni di UN commit, col criterio che gli spetta."""
+    return protected_violations(changed, fase=is_phase_commit(soggetto))
+
+
+def parse_stream(righe):
+    """[(sha, soggetto, [voci name-status])] dal flusso di
+    `git log --format='commit %H %s' --name-status`."""
+    commit = []
+    for riga in righe:
+        riga = riga.rstrip('\n')
+        if riga.startswith('commit '):
+            sha, _, soggetto = riga[len('commit '):].strip().partition(' ')
+            commit.append((sha, soggetto, []))
+            continue
+        if not riga.strip() or not commit:
+            continue
+        commit[-1][2].append(riga)
+    return commit
+
+
+def stream_violations(righe):
+    """[(sha, soggetto, [path])] per i soli commit che violano qualcosa."""
+    esiti = []
+    for sha, soggetto, voci in parse_stream(righe):
+        violazioni = judge_commit(soggetto, voci)
+        if violazioni:
+            esiti.append((sha, soggetto, violazioni))
+    return esiti
 
 
 def main():
     righe = sys.stdin.read().splitlines()
-    violazioni = protected_violations(righe)
+
+    if any(r.startswith('commit ') for r in righe):
+        esiti = stream_violations(righe)
+        if not esiti:
+            print('Nessun path protetto toccato.')
+            return 0
+        print('Path protetti toccati:', file=sys.stderr)
+        for sha, soggetto, violazioni in esiti:
+            ruolo = ('commit di fase: l\'esecutore non tocca il metro'
+                     if is_phase_commit(soggetto)
+                     else 'fuori fase: creare si\', modificare no')
+            print('  {} ({})\n    {}'.format(sha[:8], ruolo, soggetto),
+                  file=sys.stderr)
+            for p in violazioni:
+                print('    - {}'.format(p), file=sys.stderr)
+        return 1
+
+    # Formato vecchio: solo nomi di file, nessuna nozione di commit. Si giudica
+    # col criterio piu' severo, perche' non si sa chi ha toccato cosa.
+    violazioni = protected_violations(righe, fase=True)
     if violazioni:
         print('La PR tocca path protetti, che un agente non puo\' modificare:',
               file=sys.stderr)

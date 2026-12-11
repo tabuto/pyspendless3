@@ -998,6 +998,12 @@ PRESIDI = [
     ('pyspendless/test/test_task1_3.py',                True,  True),
     ('pyspendless/test/test_task29_0.py',               True,  True),
     ('pyspendless/test/test_gh12.py',                   True,  True),
+    # Non un test, ma cio' su cui gira: i 116 casi di test_task26_0.py, il
+    # cui totale atteso viene dalla fixture stessa. Svuotandola la suite dice
+    # "OK (0/0 casi)" nove volte. Percio' si protegge pyspendless/test/ per
+    # prefisso, come il commento del checker dichiarava gia' di fare.
+    ('pyspendless/test/fixtures/labels_cases.json',     True,  True),
+    ('pyspendless/test/aiuti_condivisi.py',             True,  True),
     ('backlog/task29-0-agentic-workflow/task29-spec.md', True,  True),
     ('backlog/task1-3-prova/task1-spec.md',             True,  True),
     ('issue/gh-12/spec.md',                             True,  True),
@@ -1016,6 +1022,7 @@ PROTETTI = [
     (['backlog/task29-0-agentic-workflow/task29-spec.md'], True),
     (['issue/gh-12/spec.md'], True),            # lo spec approvato al gate
     (['pyspendless/test/test_gh12.py'], True),  # il metro del lavoro in corso
+    (['pyspendless/test/fixtures/labels_cases.json'], True),  # i dati del metro
     (['issue/gh-12/fasi/fase-1.md'], False),    # il mandato si puo' chiarire
     (['.github/workflows/agent.yml'], True),
     (['.github/workflows/ci.yml'], True),
@@ -1143,6 +1150,106 @@ def check_ci(checker):
                     percorso, per, cci, atteso_perimetro, atteso_ci))
         checker.group('perimetro e checker della CI concordano su cos\'e\' il metro',
                       problemi, len(PRESIDI))
+
+    # La protezione agisce per FASE, non sul diff intero della PR. Ogni commit
+    # di fase porta la fase nel soggetto (run_phases.commit_message), quindi la
+    # CI puo' giudicare commit per commit: all'esecutore nessun path protetto
+    # mai, a chi non esegue (il tasker che CREA issue/gh-<n>/spec.md, l'utente
+    # che scrive il metro al gate) l'aggiunta si' e la modifica no.
+    #
+    # Senza questa distinzione il presidio boccia la pipeline per i file che la
+    # pipeline deve creare: verificato sul diff reale della PR #14 della issue
+    # 10, dove issue/gh-10/spec.md risultava violazione.
+    assenti = public(mod, 'is_phase_commit', 'judge_commit', 'parse_stream',
+                     'stream_violations')
+    checker.check('check_protected_paths.py espone is_phase_commit, judge_commit, '
+                  'parse_stream e stream_violations',
+                  not assenti, 'mancano: {}'.format(', '.join(assenti)))
+    if not assenti and rp is not None:
+        # L'allineamento col produttore del soggetto: se qualcuno cambia il
+        # prefisso di commit_message, il presidio si spegnerebbe in silenzio.
+        # Qui si vede, perche' il soggetto NON e' scritto a mano.
+        soggetto_fase = rp.commit_message(10, 1, 'titolo della fase')
+        checker.check('is_phase_commit riconosce il soggetto che scrive '
+                      'run_phases.commit_message',
+                      mod.is_phase_commit(soggetto_fase) is True, soggetto_fase)
+        checker.check('il commit del tasker non e\' un commit di fase',
+                      mod.is_phase_commit('gh-10: spec, fase 1 e voce MB-015')
+                      is False)
+
+        # (commit di fase?, riga 'STATUS\tpath', deve essere violazione)
+        CASI = [
+            (True,  'A\tpyspendless/test/test_gh10.py',     True),
+            (True,  'A\tissue/gh-10/spec.md',               True),
+            (True,  'M\tpyspendless/app.py',                False),
+            (True,  'M\tissue/gh-10/fasi/fase-1.md',        False),
+            (False, 'A\tissue/gh-10/spec.md',               False),
+            (False, 'M\tissue/gh-10/spec.md',               True),
+            (False, 'D\tissue/gh-10/spec.md',               True),
+            (False, 'A\tpyspendless/test/test_gh10.py',     False),
+            (False, 'M\tpyspendless/test/test_gh10.py',     True),
+            (False, 'A\tpyspendless/test/test_task26_0.py', True),
+            (False, 'A\t.github/workflows/nuovo.yml',       True),
+            (False, 'A\tCLAUDE.md',                         True),
+            # Riga senza stato: si giudica come modifica, non come aggiunta.
+            # Un input che non si capisce non deve diventare un permesso.
+            (False, 'pyspendless/test/test_gh10.py',         True),
+        ]
+        problemi = []
+        for fase, riga, atteso in CASI:
+            soggetto = soggetto_fase if fase else 'gh-10: niente fasi qui'
+            got, errore = _call(mod.judge_commit, soggetto, [riga])
+            if errore:
+                problemi.append('{!r} -> {}'.format(riga, errore))
+            elif bool(got) != atteso:
+                problemi.append('fase={} {!r} -> violazione={}, atteso {}'.format(
+                    fase, riga, bool(got), atteso))
+        checker.group('judge_commit: all\'esecutore niente, al gate l\'aggiunta, '
+                      'a nessuno la modifica', problemi, len(CASI))
+
+        # Il flusso e' quello di: git log --format='commit %H %s' --name-status
+        flusso = ['commit aaa111 ' + soggetto_fase,
+                  '',
+                  'M\tpyspendless/app.py',
+                  'M\twiki/Home.md',
+                  'commit bbb222 gh-10: spec, fase 1 e voce MB-015',
+                  '',
+                  'A\tissue/gh-10/spec.md',
+                  'A\tissue/gh-10/fasi/fase-1.md',
+                  'M\tbacklog/00-task-minor-bugfix.md']
+        got, errore = _call(mod.parse_stream, flusso)
+        checker.check('parse_stream separa i commit e tiene soggetto e file',
+                      not errore and [(c[0], len(c[2])) for c in got or []]
+                      == [('aaa111', 2), ('bbb222', 3)],
+                      errore or got)
+        got, errore = _call(mod.stream_violations, flusso)
+        checker.check('il flusso reale della pipeline non ha violazioni: la fase '
+                      'tocca app.py e il wiki, il tasker CREA spec e fasi',
+                      not errore and got == [], errore or got)
+        sporco = ['commit aaa111 ' + soggetto_fase, '',
+                  'M\tpyspendless/test/test_gh10.py']
+        got, errore = _call(mod.stream_violations, sporco)
+        checker.check('una fase che riscrive il metro e\' una violazione che nomina '
+                      'il commit e il file',
+                      not errore and len(got or []) == 1
+                      and got[0][0] == 'aaa111'
+                      and got[0][2] == ['pyspendless/test/test_gh10.py'],
+                      errore or got)
+
+    # Il passo della CI deve passare i commit, non il diff appiattito: con un
+    # diff unico la distinzione per fase non esiste piu'.
+    passo = re.search(r'- name: Path protetti.*?(?=\n      - name:|\Z)', ci, re.S)
+    passo = passo.group(0) if passo else ''
+    checker.check('c\'e\' il passo "Path protetti" da ispezionare', bool(passo))
+    if passo:
+        checker.check('il passo passa i commit uno per uno (git log --name-status '
+                      'col soggetto), non il diff appiattito',
+                      'git log' in passo and '--name-status' in passo
+                      and '%s' in passo,
+                      'senza il soggetto non si sa quale commit e\' di una fase')
+        checker.check('lo script si prende ancora dal branch di base con git show '
+                      '(una PR non deve poter modificare il proprio controllo)',
+                      'git show' in passo and 'BASE_REF' in passo)
 
 
 # ===========================================================================

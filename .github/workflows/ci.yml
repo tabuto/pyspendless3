@@ -130,6 +130,11 @@ jobs:
       # (la PR che lo introduce), il passo fallisce: e' voluto.
       - name: Path protetti
         run: |
-          git diff --name-only --no-renames "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/modificati.txt"
+          # Un commit per blocco, col soggetto: e' il soggetto a dire se il
+          # commit l'ha scritto una fase ([#n][F<k>]) o no. Con un diff
+          # appiattito la distinzione non esiste piu', e il presidio
+          # boccerebbe il tasker per i file che deve creare.
+          git log --format='commit %H %s' --name-status --no-renames \
+            "origin/${BASE_REF}..HEAD" > "$RUNNER_TEMP/commit.txt"
           git show "origin/${BASE_REF}:.github/scripts/check_protected_paths.py" > "$RUNNER_TEMP/check_protected_paths.py"
-          python3 "$RUNNER_TEMP/check_protected_paths.py" < "$RUNNER_TEMP/modificati.txt"
+          python3 "$RUNNER_TEMP/check_protected_paths.py" < "$RUNNER_TEMP/commit.txt"

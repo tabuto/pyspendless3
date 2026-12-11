@@ -63,12 +63,14 @@ MAX_TURNS = '40'
 # Il metro, la specifica approvata e CLAUDE.md non entrano mai nel perimetro,
 # nemmeno se un file di fase li dichiara: chi e' misurato non tiene il metro.
 PROTETTI = [
-    r'^pyspendless/test/test_task\d+_\d+\.py$',
+    # Tutto pyspendless/test/, non solo i file che si chiamano test_*: il
+    # metro sono anche i dati su cui gira. fixtures/labels_cases.json porta i
+    # casi di test_task26_0.py e il totale atteso, quindi svuotarla rende la
+    # suite verde su zero casi.
+    r'^pyspendless/test/',
     r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$',
-    # Il metro e lo spec del lavoro della pipeline: stesse ragioni, percorsi
-    # nuovi. Senza queste due righe un agente potrebbe riscrivere il test che
-    # lo misura e lo spec che hai approvato al gate.
-    r'^pyspendless/test/test_gh\d+\.py$',
+    # Lo spec del lavoro della pipeline: stessa ragione, percorso nuovo. Senza
+    # questa riga un agente potrebbe riscrivere il contratto approvato al gate.
     r'^issue/gh-\d+/spec\.md$',
     r'^CLAUDE\.md$',
 ]

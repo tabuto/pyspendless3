@@ -67,10 +67,15 @@ jobs:
           python test/test_task23_0.py
           python test/test_task26_0.py
 
-      # Il metro del lavoro in corso. Tre sorgenti, nessuna delle quali
+      # Il metro del lavoro in corso. Quattro sorgenti, nessuna delle quali
       # indovina: il nome del branch dell'agente (agent/<n>-<slug>, da cui
-      # test_gh<n>.py), la cartella issue/gh-<n>/ toccata dalla PR, e - per i
-      # task scritti a mano - backlog/taskN-0-* con test_taskN_0.py.
+      # test_gh<n>.py), la cartella issue/gh-<n>/ toccata dalla PR, - per i
+      # task scritti a mano - backlog/taskN-0-* con test_taskN_0.py, e il file
+      # di metro toccato dalla PR, che E' il metro da eseguire.
+      #
+      # La quarta mancava, e il buco era proprio dove fa piu' male: una PR che
+      # corregge un metro non ne tocca ne' il branch ne' la cartella, quindi
+      # usciva verde senza aver mai eseguito il file che stava cambiando.
       #
       # La prima e' quella che conta: su un evento pull_request il checkout e'
       # il merge con la base, quindi una PR dell'agente che tocca solo codice
@@ -90,9 +95,13 @@ jobs:
               | sed -n 's#^issue/gh-\([0-9][0-9]*\)/.*#pyspendless/test/test_gh\1.py#p'
             echo "$MODIFICATI" \
               | sed -n 's#^backlog/task\([0-9][0-9]*\)-0-[^/]*/.*#pyspendless/test/test_task\1_0.py#p'
+            echo "$MODIFICATI" \
+              | sed -n 's#^\(pyspendless/test/test_task[0-9][0-9]*_[0-9][0-9]*\.py\)$#\1#p'
+            echo "$MODIFICATI" \
+              | sed -n 's#^\(pyspendless/test/test_gh[0-9][0-9]*\.py\)$#\1#p'
           } | sort -u > "$RUNNER_TEMP/metri.txt"
           if [ ! -s "$RUNNER_TEMP/metri.txt" ]; then
-            echo "Nessun metro da eseguire: la PR non nasce da una issue e non tocca backlog/taskN-0-*."
+            echo "Nessun metro da eseguire: la PR non nasce da una issue, non tocca backlog/taskN-0-* e non modifica nessun file di metro."
             exit 0
           fi
           while read -r F; do

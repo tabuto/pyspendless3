@@ -524,6 +524,18 @@ def _commit(issue, fase, modificati):
     _git('add', '-A', '--', *modificati)
     _git('-c', 'user.name=' + NOME_GIT, '-c', 'user.email=' + EMAIL_GIT,
          'commit', '-m', commit_message(issue, fase['k'], fase['titolo']))
+    # Subito, non alla fine di tutte le fasi. Senza questo push il lavoro di
+    # una fase verde nasce sul runner e muore con lui, mentre lo stato lo
+    # registra fra le "fatte": la pipeline dice fatto, la label passa a
+    # agent:pr-review e il codice non esiste da nessuna parte (issue #10,
+    # primo pilota reale). E se la terza fase di cinque si rompe, il lavoro
+    # delle prime due e' comunque al sicuro sul branch.
+    nomi = _git('rev-parse', '--abbrev-ref', 'HEAD')
+    branch = (nomi[0] if nomi else '').strip()
+    if not branch or branch == 'HEAD':
+        raise RuntimeError('F{}: HEAD staccata, non so su quale branch pushare'.format(
+            fase['k']))
+    _git('push', 'origin', 'HEAD:refs/heads/' + branch)
 
 
 def _esegui_fase(issue, fase, chiuse):
@@ -631,10 +643,15 @@ def _carica_fasi(issue):
 
 def esegui(issue, forzata=None):
     """Esegue le fasi del branch dell'issue. Su errore, lo stato dice da dove ripartire."""
-    _controlla_albero()
-    _vai_al_branch(issue)
-    fasi = _carica_fasi(issue)
+    # La preparazione sta DENTRO il try: i suoi guasti - albero sporco, branch
+    # assente, metro mancante - sono i piu' ripetibili che ci sono, perche'
+    # l'utente corregge la causa e riprova. Stando fuori non registravano il
+    # punto di ripartenza, e /retry rispondeva "non c'e' un punto di
+    # ripartenza registrato": inutilizzabile proprio nei casi per cui esiste.
     try:
+        _controlla_albero()
+        _vai_al_branch(issue)
+        fasi = _carica_fasi(issue)
         for fase in fasi:
             if fase['k'] == 0:
                 # Il metro non lo esegue il job: lo scrive l'utente al gate e

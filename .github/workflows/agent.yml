@@ -327,12 +327,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       NUMERO: ${{ needs.route.outputs.numero }}
     steps:
+      # Questo job non fa checkout: del repo non ha bisogno, gli serve solo
+      # l'API. Ma gh fuori da un repo git non sa a quale repository parlare e
+      # muore con "fatal: not a git repository" - e' morto cosi' al primo
+      # pilota, dopo che le fasi erano verdi. Il repository si passa con -R.
       - name: PR da draft a ready
         run: |
-          PR=$(gh pr list --state open --draft --json number,headRefName \
+          PR=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --draft \
+            --json number,headRefName \
             --jq ".[] | select(.headRefName | startswith(\"agent/${NUMERO}-\")) | .number")
           if [ -z "$PR" ]; then
             echo "Nessuna PR draft agent/${NUMERO}-* da portare a ready" >&2
             exit 1
           fi
-          gh pr ready "$PR"
+          gh pr ready "$PR" -R "$GITHUB_REPOSITORY"

@@ -96,8 +96,15 @@ Alla fine del triage la issue è **S**, **M** o **L**, e la taglia decide
 **La fase 0 la scrivi tu**, sul branch, fra `agent:tasks-review` e il tuo
 `/approve`: `issue/gh-<n>/fasi/fase-0.md` e `pyspendless/test/test_gh<n>.py`.
 È il metro di misura, e chi è misurato non tiene il metro — per questo il
-`tasker` ha il divieto di scriverlo e per questo entrambi sono path protetti
-dalla CI.
+`tasker` ha il divieto di scriverlo.
+
+Il metro è un path protetto, ma la protezione agisce **per commit**, non sul
+diff della PR: un commit di fase (`[#n][F<k>]`) non può toccare nessun path
+protetto, mentre un commit che *non* è di una fase può **aggiungere** il metro
+e il contratto — è quello che fai tu al gate, ed è quello che fa il `tasker`
+con `spec.md` — e non può modificarli né cancellarli. `fase-0.md` invece non è
+protetto: la cartella delle fasi resta scrivibile, perché una fase che
+chiarisce il proprio mandato è lecita.
 
 Senza `fase-0.md` il job `fasi` **non parte affatto**: `fase-1.md` dipende da
 `Fase 0`, e il caricamento si rifiuta nominando `F0` che manca. È voluto —

@@ -1061,6 +1061,54 @@ def check_ci(checker):
     checker.check('ci.yml esegue anche il metro dei task scritti a mano',
                   'backlog/task' in ci and 'test_task' in ci,
                   'test_taskN_0.py per le PR che toccano backlog/taskN-0-*')
+
+    # La derivazione si verifica ESEGUENDOLA, non cercando stringhe in ci.yml:
+    # una stringa la trovi anche quando la riga fa un'altra cosa, ed e' gia'
+    # successo (il controllo sul branch trovava head_ref nel job protetti).
+    # Si estrae il blocco { ... } | sort -u e si esegue con HEAD_REF e
+    # MODIFICATI dati a mano: niente git, niente rete, niente runner.
+    blocco = re.search(r'\n(\s*\{\n.*?\}\s*\|\s*sort -u)', ci, re.S)
+    checker.check('in ci.yml c\'e\' il blocco che deriva i metri da eseguire',
+                  blocco is not None)
+    if blocco is not None:
+        # (branch, file toccati, metri attesi)
+        CASI_METRO = [
+            ('agent/10-version-python', ['pyspendless/app.py'],
+             ['pyspendless/test/test_gh10.py']),
+            ('fix/qualcosa', ['issue/gh-7/spec.md'],
+             ['pyspendless/test/test_gh7.py']),
+            ('fix/qualcosa', ['backlog/task26-0-labels/task26-spec.md'],
+             ['pyspendless/test/test_task26_0.py']),
+            # Le due sorgenti nuove: se la PR tocca un metro, quello E' il metro
+            # da eseguire. Senza di queste, una PR che corregge test_task29_0.py
+            # esce verde senza averlo mai eseguito - compresa quella che ha
+            # introdotto questo controllo.
+            ('fix/qualcosa', ['pyspendless/test/test_task29_0.py'],
+             ['pyspendless/test/test_task29_0.py']),
+            ('fix/qualcosa', ['pyspendless/test/test_gh9.py'],
+             ['pyspendless/test/test_gh9.py']),
+            # Un file sotto test/ che non e' un metro non inventa un metro.
+            ('fix/qualcosa', ['pyspendless/test/fixtures/labels_cases.json'], []),
+            ('fix/qualcosa', ['pyspendless/app.py', 'README.md'], []),
+        ]
+        problemi = []
+        for head_ref, modificati, atteso in CASI_METRO:
+            ambiente = dict(os.environ, HEAD_REF=head_ref,
+                            MODIFICATI='\n'.join(modificati))
+            try:
+                uscita = subprocess.check_output(
+                    ['bash', '-c', blocco.group(1)], env=ambiente,
+                    stderr=subprocess.STDOUT).decode('utf-8', 'replace')
+            except Exception as exc:                 # noqa: BLE001 - e' il dato
+                problemi.append('{}: {}'.format(head_ref, exc))
+                continue
+            got = uscita.split()
+            if got != atteso:
+                problemi.append('{} + {} -> {}, atteso {}'.format(
+                    head_ref, modificati, got, atteso))
+        checker.group('la derivazione del metro, eseguita: nome del branch, '
+                      'cartella della issue, task a mano, e il file di metro '
+                      'toccato dalla PR', problemi, len(CASI_METRO))
     # 3.10 e non 3.9: il venv del progetto e il virtualenv del server
     # PythonAnywhere sono entrambi 3.10.12, verificati il 2026-12-10. La riga
     # di CLAUDE.md che dice 3.9.6 e' vecchia, ed e' quella che ha fatto nascere

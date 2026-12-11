@@ -704,6 +704,22 @@ def check_security(checker):
         checker.check('{}: nessuna credenziale in chiaro (solo secrets.*)'.format(etichetta),
                       not trovate, trovate[:3])
 
+        # Un job che chiama gh senza checkout non e' dentro un repo git, e gh
+        # muore con "fatal: not a git repository". E' successo a pr-ready al
+        # primo pilota, DOPO che le fasi erano verdi: il lavoro era fatto e il
+        # passo che porta la PR a ready e' morto sulla riga piu' banale.
+        # Il checkout va bene, -R <repo> va bene: quello che non va bene e'
+        # nessuno dei due.
+        orfane = []
+        for nome_job, corpo in jobs_blocks(text):
+            if 'actions/checkout' in corpo:
+                continue
+            for riga in corpo.splitlines():
+                if re.search(r'\bgh\s+(pr|issue|api|run)\b', riga) and '-R' not in riga:
+                    orfane.append('{}: {}'.format(nome_job, riga.strip()[:58]))
+        checker.check('{}: nessun job chiama gh senza checkout e senza -R'.format(etichetta),
+                      not orfane, orfane[:3])
+
 
 # ===========================================================================
 # Sezione phases -- l'esecutore delle fasi (fase-4)
@@ -982,6 +998,81 @@ def check_phases(checker):
                       re.search(r'\.venv/bin/python\s+\.github/scripts/seed_ci_db\.py',
                                 fasi_job) is not None,
                       'con python3 di sistema e\' ModuleNotFoundError: sqlalchemy')
+
+    # 11. Il commit di una fase verde va sul branch SUBITO. Senza push il
+    #     lavoro nasce sul runner e muore con lui, mentre lo stato lo registra
+    #     fra le fasi "fatte": la pipeline dice fatto e il codice non esiste da
+    #     nessuna parte. E' quello che e' successo al primo pilota reale, sulla
+    #     issue #10: F1 verde al primo tentativo con haiku, app.py intatto sul
+    #     branch, label agent:pr-review su una PR vuota.
+    #
+    #     Subito dopo ogni fase e non alla fine di tutte: se la terza di cinque
+    #     si rompe, il lavoro delle prime due deve essere gia' al sicuro.
+    chiamate = []
+
+    def _git_finto(*args):
+        chiamate.append(args)
+        return ['agent/10-version-python'] if args and args[0] == 'rev-parse' else []
+
+    vero_git = mod._git
+    mod._git = _git_finto
+    try:
+        _, errore_commit = _call(mod._commit, 10, {'k': 1, 'titolo': 'prova'},
+                                 ['pyspendless/app.py'])
+        con_file = [' '.join(c) for c in chiamate]
+        del chiamate[:]
+        _call(mod._commit, 10, {'k': 1, 'titolo': 'prova'}, [])
+        senza_file = [' '.join(c) for c in chiamate]
+    finally:
+        mod._git = vero_git
+
+    checker.check('_commit non solleva con i finti git', not errore_commit,
+                  errore_commit)
+    i_commit = next((i for i, s in enumerate(con_file) if ' commit ' in ' ' + s + ' '), -1)
+    i_push = next((i for i, s in enumerate(con_file) if s.startswith('push')), -1)
+    checker.check('il commit di una fase verde si pusha, e dopo il commit: senza '
+                  'push il lavoro muore col runner mentre lo stato lo registra '
+                  'come fatto',
+                  i_commit != -1 and i_push != -1 and i_push > i_commit,
+                  ' | '.join(con_file) or 'nessuna chiamata a git')
+    checker.check('il push nomina il branch della issue, non un HEAD al buio',
+                  i_push != -1
+                  and 'refs/heads/agent/10-version-python' in con_file[i_push],
+                  con_file[i_push] if i_push != -1 else 'nessun push')
+    checker.check('senza file modificati non si committa e non si pusha',
+                  senza_file == [], senza_file)
+
+    # 12. Il punto di ripartenza anche per i guasti di PREPARAZIONE. Sono i
+    #     piu' ripetibili che ci sono - metro mancante, albero sporco, branch
+    #     assente: l'utente corregge la causa e riprova - ed erano gli unici a
+    #     non registrarlo, perche' le tre chiamate stavano fuori dal try.
+    #     Risultato: /retry rifiutato con "non c'e' un punto di ripartenza",
+    #     cioe' inutilizzabile proprio nei casi per cui esiste.
+    salvati = []
+
+    def _carica_che_fallisce(issue):
+        raise RuntimeError('manca issue/gh-{}/fasi'.format(issue))
+
+    sostituti = {'_controlla_albero': lambda: None,
+                 '_vai_al_branch': lambda issue: None,
+                 '_carica_fasi': _carica_che_fallisce,
+                 'load_state': lambda issue: {'fatte': [], 'fasi': {}},
+                 'save_state': lambda issue, fondi: salvati.append(fondi)}
+    originali = dict((nome, getattr(mod, nome)) for nome in sostituti)
+    for nome, finta in sostituti.items():
+        setattr(mod, nome, finta)
+    try:
+        _, errore_esegui = _call(mod.esegui, 10)
+    finally:
+        for nome, vera in originali.items():
+            setattr(mod, nome, vera)
+    checker.check('un guasto nella preparazione resta un errore (non si ingoia)',
+                  bool(errore_esegui), errore_esegui)
+    checker.check('un guasto nella preparazione registra il punto di ripartenza: '
+                  'senza, /retry non ha da dove ripartire',
+                  any(d.get('stato') == 'agent:implementing' and d.get('job') == 'fasi'
+                      for d in salvati),
+                  salvati or 'save_state non e\' stato chiamato')
 
 
 # ===========================================================================

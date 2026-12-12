@@ -57,6 +57,7 @@ il rimando.
 | MB-012 | bug | Dark mode: testo scuro su fondo scuro nel campo labels — lo skin di Tom Select sta in un `@layer`, il CSS del CDN no | media | RISOLTA |
 | MB-013 | evolutiva | MCP/Alexa: dedurre il movimento ricorrente da categoria + wallet, così una spesa dettata a voce chiude la proposta del task27-0 | bassa | APERTA |
 | MB-014 | bug | `test_task1_3.py` dà exit 0 qualunque cosa accada e scrive sul database di `.env`: rimosso, la copertura vera è la issue #9 | media | RISOLTA |
+| MB-015 | evolutiva | `/version` riporta anche la versione dell'interprete Python (campo `python`), dalla issue #10 | bassa | IN CORSO |
 
 ## Aperte
 
@@ -140,6 +141,28 @@ della skill: è una riga nella costruzione del movimento, e il tool
 `add_movement` non cambia firma. Un template senza `due_day` resta comunque
 collegabile: la deduzione non guarda lo stato della proposta, solo la coppia
 categoria/wallet.
+
+### MB-015 — `/version` riporta anche la versione di Python
+
+- **Tipo**: evolutiva
+- **Priorità**: bassa
+- **Dove**: `pyspendless/app.py` (rotta `version()`, ~145-151; `import platform`
+  fra gli import stdlib), `wiki/Home.md:336` (cella di `/version`).
+- **Origine**: issue #10. Piano e fase in `issue/gh-10/`.
+
+**Problema** — per sapere quale Python esegue l'app in produzione bisogna aprire
+una console su PythonAnywhere. Il 2026-12-10 la riga di `CLAUDE.md` diceva 3.9.6
+da mesi, mai riverificata, e ha fatto nascere una CI che chiedeva ai runner un
+interprete inesistente.
+
+**Proposta** — `GET /version` risponde `{"version": "0.4.1", "python": "3.10.12"}`,
+con `python = platform.python_version()`. Aggiornare la cella del wiki.
+
+**Note / casi limite** — `version` resta identico (è il passo 6 del rilascio e lo
+legge `dev_mcp_check.py:490`). Nessun altro dato d'ambiente: niente
+`sys.executable`, percorsi, host, versioni di librerie. Nessun alias
+`/api/version` (già scartato in MB-003). `_APP_VERSION` non cambia, nessun bump.
+`README.md:106` non si tocca.
 
 ### MB-014 — `test_task1_3.py` non misurava niente · risolta il 2026-12-10
 

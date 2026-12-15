@@ -163,13 +163,27 @@ def _zip_aperto():
     return zipfile.ZipFile(io.BytesIO(_assicura_zip()))
 
 
-def _nomi_completi(zf):
-    """I nomi di tutte le icone del set completo, da bootstrap-icons.json.
+def _codepoint_json(nome, valore):
+    """Il codepoint di una voce di bootstrap-icons.json, come intero.
 
-    Seconda fonte (spec.md, punto 9): il json serve a confermare il nome, il
-    codepoint viene dal cmap del font. Si usano solo le chiavi, cosi' il
-    formato dei valori non conta. Il json e' stdlib: `--controlla` non ha
-    bisogno di fonttools, e la CI della PR nel venv del job non lo ha.
+    Il json 1.13.1 scrive i codepoint come interi decimali (es. 'sun': 62882,
+    che e' 0xf5a2). Un valore di altro tipo o fuori dall'intervallo Unicode
+    vuol dire che il formato e' cambiato a monte: si ferma, non si indovina.
+    """
+    if isinstance(valore, int) and not isinstance(valore, bool) and 0 <= valore <= 0x10FFFF:
+        return valore
+    raise ErroreScript('valore di {} in {} non leggibile come codepoint: {!r}.'.format(
+        nome, JSON_IN, valore))
+
+
+def _nomi_completi(zf):
+    """Nome icona -> codepoint, da bootstrap-icons.json: la sola fonte di verita'.
+
+    Il json e' stdlib: `--controlla` non ha bisogno di fonttools, e la CI della
+    PR nel venv del job non lo ha. Il cmap del font NON e' una fonte per il
+    nome: a un codepoint il font puo' dare un nome diverso (sun -> brightness-high,
+    0xf5a2). Il cmap serve solo a confermare, in generazione, che il codepoint
+    letto dal json esista nel font.
     """
     try:
         dati = zf.read(JSON_IN)
@@ -182,17 +196,34 @@ def _nomi_completi(zf):
     if not isinstance(oggetto, dict) or not oggetto:
         raise ErroreScript('formato di {} inatteso: mi aspettavo un oggetto.'.format(
             JSON_IN))
-    return set(oggetto.keys())
+    return dict((nome, _codepoint_json(nome, valore))
+                for nome, valore in oggetto.items())
 
 
 def _e_classe(c):
     return re.match(r'^bi-[a-z0-9-]+$', c) is not None
 
 
+def _risolvi(classi, nomi):
+    """La UNICA risoluzione classe -> codepoint, usata da --controlla e dalla generazione.
+
+    Ritorna (trovati, mancanti): trovati e' {classe: codepoint}, mancanti la
+    lista delle classi che il set completo non ha. Le due modalita' devono
+    passare di qui: se risolvessero in due modi, --controlla potrebbe dire di
+    si' dove la generazione fallisce, ed e' proprio il caso che il metro non vede.
+    """
+    trovati, mancanti = {}, []
+    for c in classi:
+        if _e_classe(c) and c[3:] in nomi:
+            trovati[c] = nomi[c[3:]]
+        else:
+            mancanti.append(c)
+    return trovati, mancanti
+
+
 def _controlla(classi):
     """Rifiuta le classi che il set completo non ha. Esce 0 o 1, mai crash."""
-    nomi = _nomi_completi(_zip_aperto())
-    mancanti = [c for c in classi if not _e_classe(c) or c[3:] not in nomi]
+    _, mancanti = _risolvi(classi, _nomi_completi(_zip_aperto()))
     if mancanti:
         for c in mancanti:
             print('ERRORE: la classe {} non esiste in Bootstrap Icons {}.'.format(
@@ -240,30 +271,24 @@ def _genera():
     except KeyError:
         raise ErroreScript('nello zip manca {}.'.format(FONT_IN))
     _controlla_hash(font_dati, FONT_SHA256, FONT_IN)
-    nomi = _nomi_completi(zf)
 
-    # Il cmap ha piu' voci dei glifi (2.078 contro 2.077): si contano le
-    # mappature, non i glifi. Se una classe ha piu' codepoint, non si sceglie
-    # in silenzio: si ferma e si chiede.
+    # Classe -> codepoint dal JSON, con la stessa funzione di --controlla.
+    codepoint, mancanti = _risolvi(classi, _nomi_completi(zf))
+    if mancanti:
+        raise ErroreScript(
+            'le classi {} non esistono nel set completo di Bootstrap Icons {}.'.format(
+                ', '.join(mancanti), VERSIONE))
+
+    # Il cmap si interroga PER CODEPOINT, mai per nome (il nome del glifo non e'
+    # il nome dell'icona: bi-sun -> 0xf5a2 -> glifo 'brightness-high'). Il cmap
+    # ha 2.078 mappature e 2.077 glifi: qui conta la mappatura.
     font = TTFont(io.BytesIO(font_dati))
-    per_nome = {}
-    for cp, nome in font.getBestCmap().items():
-        per_nome.setdefault(nome, []).append(cp)
-
-    codepoint = {}
-    for c in classi:
-        nome = c[3:]
-        if nome not in nomi or nome not in per_nome:
-            raise ErroreScript(
-                'la classe {} non esiste nel set completo di Bootstrap Icons '
-                '{}.'.format(c, VERSIONE))
-        cps = per_nome[nome]
-        if len(cps) != 1:
-            raise ErroreScript(
-                'la classe {} ha {} codepoint nel cmap ({}): decidere quale usare '
-                'prima di rigenerare.'.format(
-                    c, len(cps), ', '.join('{:04x}'.format(x) for x in cps)))
-        codepoint[c] = cps[0]
+    cmap = font.getBestCmap()
+    assenti = [c for c, cp in sorted(codepoint.items()) if cp not in cmap]
+    if assenti:
+        raise ErroreScript(
+            'i codepoint di {} non esistono nel font {}: non genero nulla.'.format(
+                ', '.join(assenti), FONT_IN))
 
     # Il sottoinsieme: solo i codepoint usati. Il woff2 si scrive in memoria,
     # e nulla tocca il disco finche' tutte le verifiche non sono passate.

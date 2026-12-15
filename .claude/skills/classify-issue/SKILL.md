@@ -10,7 +10,7 @@ non è ancora una issue.
 ## Come
 
 1. Prendi il testo della issue. Da GitHub:
-   `gh issue view <n> --repo tabuto/pyspendless3 --json title,body,labels`
+   `gh issue view <n> --repo "$(python3 .github/scripts/agentic_config.py get repo)" --json title,body,labels`
 2. Leggi `docs/agentic/architecture.md` ("Dove si tocca cosa") e i vincoli in
    `CLAUDE.md`.
 3. Applica il mandato di `.claude/agents/triage.md`: è lì che stanno il formato

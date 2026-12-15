@@ -32,4 +32,5 @@ grep -c '^\*\*' issue/gh-<n>/fasi/fase-*.md   # >= 5 per file
 
 **`fasi/fase-0.md` e `test/test_gh<n>.py` non li scrive questa skill**: sono
 il metro di misura, li scrive l'agente principale e non si delegano. E non si
-creano profili di agente nuovi: gli esecutori sono `ps-py` e `ps-ui`.
+creano profili di agente nuovi: gli esecutori sono quelli elencati in
+`executors` di `.agentic/config.json`.

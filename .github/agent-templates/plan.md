@@ -21,10 +21,10 @@ questo piano e si spiega come.
 
 | # | Passo | Chi | File | Dipende da |
 |---|---|---|---|---|
-| 1 | | `ps-py` / `ps-ui` / agente principale | | — |
+| 1 | | <un esecutore di `executors`> / agente principale | | — |
 
-Il passo 0 è sempre il metro di misura (`test/test_taskN_0.py`) e lo scrive
-l'agente principale. Ogni altro passo ha un perimetro di file **chiuso**.
+Il passo 0 è sempre il metro di misura e lo scrive l'agente principale: il suo
+percorso è `metro_pattern` in `.agentic/config.json`. Ogni altro passo ha un perimetro di file **chiuso**.
 
 ## Rischi e trappole
 

@@ -65,13 +65,15 @@ passo. **Merge e tag no**, mai: li decide l'utente.
 
 ## Cosa NON fare
 
-- **Non scrivere `fasi/fase-0.md` e non scrivere `pyspendless/test/test_gh<n>.py`.**
+- **Non scrivere `fasi/fase-0.md` e non scrivere il file di metro** (il percorso
+  lo dà `metro_pattern` in `.agentic/config.json`).**
   È il metro, e non si delega: delegarlo è il modo più diretto di ottenere un
   metro che dice sempre "fatto". Li scrive l'utente sul branch, al gate
   `agent:tasks-review`, prima di dare `/approve`. Entrambi sono path protetti:
   se li scrivi tu, la CI della PR boccia.
-- **Non creare profili di agente nuovi.** Gli esecutori sono `ps-py` e `ps-ui`;
-  il loro mandato va nel file di fase, non nel profilo. I nove profili in
+- **Non creare profili di agente nuovi.** Gli esecutori sono quelli elencati in
+  `executors` di `.agentic/config.json`; il loro mandato va nel file di fase,
+  non nel profilo. I nove profili in
   `.claude/agents/` che nominano un task sono di task chiusi e sono la prova di
   dove porta l'abitudine opposta.
 - **Non dare un perimetro aperto a una fase.** Una fase senza "File che puoi

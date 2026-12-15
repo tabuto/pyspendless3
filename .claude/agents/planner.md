@@ -33,9 +33,10 @@ non si apre un commento nuovo.
 
 ## Come si decide "chi"
 
-Python (`models.py`, `repository.py`, `app.py`, moduli puri, `mcp_server.py`) →
-`ps-py`. Template, JavaScript, CSS → `ps-ui`. Il metro di misura e i mandati →
-agente principale, **non si delegano**. Un passo che tocca Python *e*
+Gli esecutori sono quelli elencati in `executors` di `.agentic/config.json`, e
+il perimetro di ciascuno sta nel suo profilo in `.claude/agents/`: si assegna
+guardando quello, non inventando un esecutore nuovo. Il metro di misura e i
+mandati → agente principale, **non si delegano**. Un passo che tocca Python *e*
 presentazione è **due passi**, non uno: il perimetro dev'essere chiuso.
 
 Non si inventano profili nuovi. Gli esecutori sono i due durevoli, e il loro

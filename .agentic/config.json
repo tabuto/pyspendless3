@@ -1,0 +1,42 @@
+{
+  "version": 1,
+
+  "owners": ["tabuto"],
+  "repo": "tabuto/pyspendless3",
+
+  "package_dir": "pyspendless",
+  "metro_pattern": "pyspendless/test/test_gh{n}.py",
+
+  "executors": ["ps-py", "ps-ui"],
+  "agent_tools": "Read,Write,Edit,Glob,Grep,Bash(.venv/bin/python:*),Bash(git status:*),Bash(git diff:*)",
+  "max_turns": 40,
+
+  "setup": ".agentic/setup.sh",
+
+  "regression": [
+    "cd pyspendless && .venv/bin/python test/test_task19_0.py",
+    "cd pyspendless && .venv/bin/python test/test_task22_0.py",
+    "cd pyspendless && .venv/bin/python test/test_task23_0.py",
+    "cd pyspendless && .venv/bin/python test/test_task26_0.py"
+  ],
+
+  "protected": {
+    "always": [
+      "^pyspendless/test/",
+      "^backlog/task\\d+-\\d+-[^/]+/task\\d+-spec\\.md$",
+      "^issue/gh-\\d+/spec\\.md$",
+      "^CLAUDE\\.md$",
+      "^\\.agentic/"
+    ],
+    "ci_extra": [
+      "^\\.github/workflows/",
+      "^docs/agentic/"
+    ],
+    "exceptions": [
+      "docs/agentic/runs.md"
+    ],
+    "creatable": [
+      "^issue/gh-\\d+/spec\\.md$"
+    ]
+  }
+}

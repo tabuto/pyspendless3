@@ -25,40 +25,50 @@ della prima issue pilota.
 La logica e' pura - `protected_violations`, `judge_commit`, `parse_stream`,
 `stream_violations` - e la sezione `ci` del test la verifica senza rete e
 senza un repo finto.
+
+**Da dove vengono i path protetti** (issue #15): da `.agentic/config.json`, non
+piu' da quattro liste scritte qui. Questo modulo deve restare autonomo - la CI
+lo estrae dal branch di base con `git show` e lo esegue da RUNNER_TEMP, fuori
+dall'albero del repo - quindi la CI gli mette accanto anche `agentic_config.py`
+e il config, e gli passa il percorso in `AGENTIC_CONFIG`. Prima dell'autonomia
+veniva la duplicazione: la stessa lista ricopiata a mano qui e in
+run_phases.py, con un commento che chiedeva di tenerle allineate.
 """
 
+import importlib.util
+import os
 import posixpath
 import re
 import sys
 
-# L'eccezione va valutata PRIMA dei prefissi: docs/agentic/ e' protetto per
-# prefisso, ma runs.md e' l'unico file che la Fase 6 scrive (una riga per fase
-# eseguita). Dichiararla qui per nome, e non lasciarla come effetto di un
-# prefisso scritto male, rende la scelta leggibile e verificabile.
-ECCEZIONI = ('docs/agentic/runs.md',)
+_SPEC_CFG = importlib.util.spec_from_file_location(
+    'agentic_config', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   'agentic_config.py'))
+agentic_config = importlib.util.module_from_spec(_SPEC_CFG)
+_SPEC_CFG.loader.exec_module(agentic_config)
 
-# pyspendless/test/ per prefisso, non per forma del nome: il metro non e' solo
-# il file di test, sono anche i dati su cui gira. fixtures/labels_cases.json
-# porta i 116 casi di test_task26_0.py e il totale atteso viene dalla fixture
-# stessa: svuotandola la suite dice "OK (0/0 casi)" nove volte e resta verde.
-# Il commento qui sotto dichiarava gia' di valere per qualunque file sotto
-# test/; la regex, invece, prendeva solo due forme di nome.
-PROTETTI_PREFISSO = ('pyspendless/test/', '.github/workflows/', 'docs/agentic/')
-PROTETTI_ESATTI = ('CLAUDE.md',)
-# Questo elenco e PROTETTI in run_phases.py devono dire la STESSA cosa: quello
-# e' il perimetro di una fase, questo e' il blocco in CI. Il modulo deve
-# restare autonomo - la CI lo legge dal branch di base con git show, quindi non
-# puo' importare nulla - percio' l'unico modo di tenerli allineati e' il metro,
-# che li confronta su una tabella di percorsi.
-PROTETTI_REGEX = (
-    # Il contratto approvato al gate: cambiarlo a meta' significa cambiare
-    # cio' che si doveva ottenere. Vale per i task scritti a mano...
-    re.compile(r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$'),
-    # ...e per il lavoro che nasce da una issue. La cartella delle fasi NON e'
-    # protetta: una fase che chiarisce il proprio mandato e' lecita, cambiare
-    # il metro o il contratto no.
-    re.compile(r'^issue/gh-\d+/spec\.md$'),
-)
+CFG = agentic_config.carica()
+
+# L'eccezione va valutata PRIMA delle regex: docs/agentic/ e' protetto per
+# prefisso, ma runs.md e' l'unico file che la Fase 6 scrive (una riga per fase
+# eseguita). Dichiararla per nome nel config, e non lasciarla come effetto di un
+# prefisso scritto male, rende la scelta leggibile e verificabile.
+ECCEZIONI = tuple(CFG['protected']['exceptions'])
+
+# `always` + `ci_extra`: il perimetro di una fase non puo' MAI toccare il metro,
+# il contratto approvato, CLAUDE.md e il config; la PR dell'agente, in piu', non
+# porta i workflow ne' la documentazione della pipeline, nemmeno se un file di
+# fase glieli concedesse. La differenza fra le due viste e' voluta, e la
+# tabella di test_task29_0.py (sezione `ci`) e di test_gh15.py la fissa.
+#
+# La cartella dei test e' protetta per intero, non per forma del nome: il metro
+# sono anche i dati su cui gira. fixtures/labels_cases.json porta i 116 casi di
+# una suite e il totale atteso viene dalla fixture stessa: svuotandola la suite
+# dice "OK (0/0 casi)" nove volte e resta verde.
+#
+# La cartella delle fasi NON e' protetta: una fase che chiarisce il proprio
+# mandato e' lecita, cambiare il metro o il contratto no.
+PROTETTI_REGEX = tuple(re.compile(r) for r in agentic_config.protetti(CFG, ci=True))
 
 # Il soggetto che scrive run_phases.commit_message: '[#<issue>][F<k>] <titolo>'.
 # La forma e' ricopiata qui perche' il modulo non puo' importare run_phases, e
@@ -71,10 +81,7 @@ RE_COMMIT_FASE = re.compile(r'^\[#\d+\]\[F\d+\]')
 # prima di /approve. In un commit che non e' di una fase, aggiungerli e'
 # lecito; modificarli o cancellarli no. Per ogni altro path protetto non c'e'
 # eccezione: nemmeno crearlo (un workflow nuovo e' un workflow).
-CREABILI = (
-    re.compile(r'^issue/gh-\d+/spec\.md$'),
-    re.compile(r'^pyspendless/test/test_gh\d+\.py$'),
-)
+CREABILI = tuple(re.compile(r) for r in agentic_config.creabili(CFG))
 
 
 def _normalizza(path):
@@ -102,9 +109,7 @@ def _stato_e_path(voce):
 def _protetto(p):
     if p in ECCEZIONI:
         return False
-    return (p in PROTETTI_ESATTI
-            or p.startswith(PROTETTI_PREFISSO)
-            or any(r.match(p) for r in PROTETTI_REGEX))
+    return any(r.match(p) for r in PROTETTI_REGEX)
 
 
 def protected_violations(changed, fase=True):

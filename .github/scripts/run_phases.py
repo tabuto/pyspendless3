@@ -36,8 +36,19 @@ from subprocess import PIPE, STDOUT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))      # .github/scripts -> repo
-PKG = os.path.join(ROOT, 'pyspendless')
 AGENTS = os.path.join(ROOT, '.claude', 'agents')
+
+# Il config del progetto (issue #15): da qui vengono la cartella del pacchetto,
+# le regressioni, i path protetti e gli strumenti dell'agente. Prima erano
+# scritti qui dentro, e i protetti erano ricopiati a mano anche in
+# check_protected_paths.py: due liste che dovevano dire la stessa cosa.
+_SPEC_CFG = importlib.util.spec_from_file_location(
+    'agentic_config', os.path.join(HERE, 'agentic_config.py'))
+agentic_config = importlib.util.module_from_spec(_SPEC_CFG)
+_SPEC_CFG.loader.exec_module(agentic_config)
+
+CFG = agentic_config.carica(ROOT)
+PKG = os.path.join(ROOT, CFG['package_dir'])
 
 # Il router si carica per path dal file fratello, e lo si fa al momento
 # dell'import: cosi' la versione usata e' quella del branch di default, letta
@@ -49,31 +60,25 @@ _SPEC_ROUTER = importlib.util.spec_from_file_location(
 router = importlib.util.module_from_spec(_SPEC_ROUTER)
 _SPEC_ROUTER.loader.exec_module(router)
 
-# Le quattro suite di regressione di CLAUDE.md. Sono quattro: non ce n'e' una
-# quinta da cercare (test_task1_3.py e' stato rimosso il 2026-12-10, MB-014).
-REGRESSIONE = ['test_task19_0.py', 'test_task22_0.py', 'test_task23_0.py',
-               'test_task26_0.py']
+# Le regressioni che devono restare verdi dopo ogni fase. Sono COMANDI, non
+# nomi di file: il nome di un file costringe questo modulo a sapere con quale
+# interprete e da quale cartella si esegue, cioe' a sapere com'e' fatto il
+# progetto. Il comando lo dice il config.
+REGRESSIONE = list(CFG['regression'])
 
 # Quello che l'agente puo' usare. Niente git commit: il commit lo fa lo script,
 # dopo aver verificato il perimetro.
-STRUMENTI_AGENTE = ('Read,Write,Edit,Glob,Grep,Bash(.venv/bin/python:*),'
-                    'Bash(git status:*),Bash(git diff:*)')
-MAX_TURNS = '40'
+STRUMENTI_AGENTE = CFG['agent_tools']
+MAX_TURNS = str(CFG['max_turns'])
 
 # Il metro, la specifica approvata e CLAUDE.md non entrano mai nel perimetro,
 # nemmeno se un file di fase li dichiara: chi e' misurato non tiene il metro.
-PROTETTI = [
-    # Tutto pyspendless/test/, non solo i file che si chiamano test_*: il
-    # metro sono anche i dati su cui gira. fixtures/labels_cases.json porta i
-    # casi di test_task26_0.py e il totale atteso, quindi svuotarla rende la
-    # suite verde su zero casi.
-    r'^pyspendless/test/',
-    r'^backlog/task\d+-\d+-[^/]+/task\d+-spec\.md$',
-    # Lo spec del lavoro della pipeline: stessa ragione, percorso nuovo. Senza
-    # questa riga un agente potrebbe riscrivere il contratto approvato al gate.
-    r'^issue/gh-\d+/spec\.md$',
-    r'^CLAUDE\.md$',
-]
+# `protected.always` del config: cio' che non entra MAI nel perimetro, nemmeno
+# se un file di fase lo dichiara. Vi sta dentro tutta la cartella dei test, non
+# solo i file che si chiamano test_*: il metro sono anche i dati su cui gira,
+# e svuotare una fixture rende una suite verde su zero casi. Il presidio in CI
+# (check_protected_paths.py) legge la stessa chiave e vi aggiunge `ci_extra`.
+PROTETTI = agentic_config.protetti(CFG)
 
 CAMPI_OBBLIGATORI = ['Chi', 'Dipende da', 'Fatto quando', 'File che puoi toccare']
 
@@ -238,7 +243,8 @@ def _norm(path):
     return path
 
 
-def _protetto(path):
+def protetto(path):
+    """Vero se il path e' fuori dalla portata di qualunque fase."""
     return any(re.match(p, path) for p in PROTETTI)
 
 
@@ -257,7 +263,7 @@ def check_perimeter(allowed, changed):
     for f in changed:
         f = _norm(f)
         dentro = f in permessi or any(f.startswith(c) for c in cartelle)
-        if _protetto(f) or not dentro:
+        if protetto(f) or not dentro:
             fuori.append(f)
     return sorted(set(fuori))
 
@@ -469,15 +475,18 @@ def _shell(comandi):
 
 
 def _regressioni():
-    python = os.path.join(PKG, '.venv', 'bin', 'python')
-    if not os.path.exists(python):
-        return False, 'manca pyspendless/.venv: le regressioni non si possono eseguire'
-    for suite in REGRESSIONE:
-        proc = subprocess.run([python, os.path.join('test', suite)], cwd=PKG,
+    """I comandi di `regression`, in sequenza: vale l'exit code, non l'output.
+
+    Il comando compare nel messaggio di errore perche' un ambiente mancante
+    (il venv non creato, una dipendenza assente) esce 127 senza dire da dove:
+    senza il comando in chiaro, il motivo sembrerebbe un difetto della fase.
+    """
+    for comando in REGRESSIONE:
+        proc = subprocess.run(['bash', '-c', comando], cwd=ROOT,
                               stdout=PIPE, stderr=STDOUT)
         if proc.returncode != 0:
-            return False, 'regressione {} rossa (exit {})\n{}'.format(
-                suite, proc.returncode, proc.stdout.decode('utf-8', 'replace')[-1500:])
+            return False, 'regressione "{}" rossa (exit {})\n{}'.format(
+                comando, proc.returncode, proc.stdout.decode('utf-8', 'replace')[-1500:])
     return True, ''
 
 

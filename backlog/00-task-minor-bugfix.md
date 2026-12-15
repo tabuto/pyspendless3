@@ -51,7 +51,7 @@ il rimando.
 | MB-006 | bug | La tabella movimenti ordina le date per giorno del mese: DataTables confronta `gg/mm/aaaa` come stringa | media | RISOLTA |
 | MB-007 | bug | Una categoria cambia colore fra la dashboard mensile e quella annuale: la palette è assegnata per posizione | bassa | RISOLTA |
 | MB-008 | evolutiva | Subset di Bootstrap Icons: 59 glifi su 2.078, da 221 KB a 8 KB (font + CSS) | media | RISOLTA |
-| MB-009 | evolutiva | Icone: togliere il fallback `.woff` (180 KB, mai scaricato) e aggiungere lo script che rigenera il subset | bassa | APERTA |
+| MB-009 | evolutiva | Icone: togliere il fallback `.woff` (180 KB, mai scaricato) e aggiungere lo script che rigenera il subset | bassa | RISOLTA |
 | MB-010 | evolutiva | Skill Alexa: la nota della spesa chiesta in un turno di dialogo dedicato (phrase slot, `Dialog.ElicitSlot`) | media | RISOLTA |
 | MB-011 | bug | Skill Alexa: le categorie dell'utente caricate a runtime come entità dinamiche, non scolpite nell'interaction model | alta | RISOLTA |
 | MB-012 | bug | Dark mode: testo scuro su fondo scuro nel campo labels — lo skin di Tom Select sta in un `@layer`, il CSS del CDN no | media | RISOLTA |
@@ -60,49 +60,6 @@ il rimando.
 | MB-015 | evolutiva | `/version` riporta anche la versione dell'interprete Python (campo `python`), dalla issue #10 | bassa | IN CORSO |
 
 ## Aperte
-
-### MB-009 — Icone: fallback `.woff` residuo e script di rigenerazione del subset
-
-- **Tipo**: evolutiva
-- **Priorità**: bassa
-- **Dove**: `pyspendless/static/fonts/ps-icons.woff`,
-  `pyspendless/static/css/ps-icons.css` (clausola `src:`), `tools/` (nuovo script).
-- **Origine**: strascico di MB-008.
-
-**Problema** — due cose rimaste fuori da MB-008, volutamente:
-
-1. `ps-icons.woff` pesa ancora **180.288 byte** ed è il set completo (2.078
-   glifi). Nessun browser attuale lo scarica, perché tutti supportano `woff2`,
-   ma resta nel repo, e il `src:` del CSS continua a citarlo.
-2. Il subset è stato generato a mano. Il `.woff2` e il CSS contengono solo i 59
-   glifi usati: **aggiungere un'icona `bi-*` non presente nel subset la mostra
-   vuota**, senza errori in console né 404. Chi aggiunge un'icona non ha alcun
-   segnale.
-
-**Proposta**
-
-1. Cancellare `ps-icons.woff` e togliere `,url("../fonts/ps-icons.woff") format("woff")`
-   dal `src:` di `ps-icons.css`.
-2. Script `tools/build-icons.sh` (o `.py`) che: censisce le classi `bi-*`
-   usate in `templates/`, `static/js/` e nei `.py`; le mappa ai codepoint;
-   genera `ps-icons.woff2` con `pyftsubset` e riscrive `ps-icons.css`, sul
-   modello di `tools/build-css.sh`. Come in `build-css.sh`, deve **fallire**
-   se una classe usata non esiste nel set completo, o se l'output è
-   anormalmente piccolo.
-3. Decidere dove vive il font completo, fonte dello script: oggi sta solo nella
-   cronologia git (fino al commit `726cd6f`, versione Bootstrap Icons 1.13.1).
-   Alternative: scaricarlo da npm (`bootstrap-icons@1.13.1`) dentro lo script,
-   oppure versionarlo fuori da `static/` (~134 KB, non servito).
-4. Eventuale controllo in `pyspendless/test/`: ogni classe `bi-*` referenziata
-   nei template è definita in `ps-icons.css`.
-
-**Note / casi limite**
-
-- Il controllo del punto 4 è quello che chiude davvero il rischio del punto 2:
-  lo script rigenera, il test avvisa se ci si è dimenticati di lanciarlo.
-- `bi-chevron-right` / `bi-chevron-down` compaiono in `ps-nav.html` anche come
-  stringhe passate a `classList.add/remove`, non solo in `class="..."`: il
-  censimento deve cercare `bi-[a-z0-9-]+` ovunque, non solo negli attributi.
 
 ### MB-013 — MCP/Alexa: dedurre la spesa ricorrente da categoria + wallet
 
@@ -163,6 +120,85 @@ legge `dev_mcp_check.py:490`). Nessun altro dato d'ambiente: niente
 `sys.executable`, percorsi, host, versioni di librerie. Nessun alias
 `/api/version` (già scartato in MB-003). `_APP_VERSION` non cambia, nessun bump.
 `README.md:106` non si tocca.
+
+### MB-009 — Icone: fallback `.woff` residuo e script di rigenerazione del subset · risolta il 2026-12-15
+
+- **Tipo**: evolutiva
+- **Priorità**: bassa
+- **File toccati**: `tools/build-icons.py` (nuovo),
+  `pyspendless/static/fonts/ps-icons.woff` (rimosso),
+  `pyspendless/static/fonts/ps-icons.woff2`,
+  `pyspendless/static/css/ps-icons.css`, `.gitignore`,
+  `pyspendless/test/test_gh20.py` (nuovo), `issue/gh-20/`, `backlog/features.md`
+- **Origine**: strascico di MB-008. Chiusa dalla issue #20 (PR #21), seconda
+  issue pilota della pipeline agentica del task29-0.
+
+**Problema** — due cose rimaste fuori da MB-008, volutamente:
+
+1. `ps-icons.woff` pesa ancora **180.288 byte** ed è il set completo (2.078
+   glifi). Nessun browser attuale lo scarica, perché tutti supportano `woff2`,
+   ma resta nel repo, e il `src:` del CSS continua a citarlo.
+2. Il subset è stato generato a mano. Il `.woff2` e il CSS contengono solo i 59
+   glifi usati: **aggiungere un'icona `bi-*` non presente nel subset la mostra
+   vuota**, senza errori in console né 404. Chi aggiunge un'icona non ha alcun
+   segnale.
+
+**Proposta**
+
+1. Cancellare `ps-icons.woff` e togliere `,url("../fonts/ps-icons.woff") format("woff")`
+   dal `src:` di `ps-icons.css`.
+2. Script `tools/build-icons.sh` (o `.py`) che: censisce le classi `bi-*`
+   usate in `templates/`, `static/js/` e nei `.py`; le mappa ai codepoint;
+   genera `ps-icons.woff2` con `pyftsubset` e riscrive `ps-icons.css`, sul
+   modello di `tools/build-css.sh`. Come in `build-css.sh`, deve **fallire**
+   se una classe usata non esiste nel set completo, o se l'output è
+   anormalmente piccolo.
+3. Decidere dove vive il font completo, fonte dello script: oggi sta solo nella
+   cronologia git (fino al commit `726cd6f`, versione Bootstrap Icons 1.13.1).
+   Alternative: scaricarlo da npm (`bootstrap-icons@1.13.1`) dentro lo script,
+   oppure versionarlo fuori da `static/` (~134 KB, non servito).
+4. Eventuale controllo in `pyspendless/test/`: ogni classe `bi-*` referenziata
+   nei template è definita in `ps-icons.css`.
+
+**Note / casi limite**
+
+- Il controllo del punto 4 è quello che chiude davvero il rischio del punto 2:
+  lo script rigenera, il test avvisa se ci si è dimenticati di lanciarlo.
+- `bi-chevron-right` / `bi-chevron-down` compaiono in `ps-nav.html` anche come
+  stringhe passate a `classList.add/remove`, non solo in `class="..."`: il
+  censimento deve cercare `bi-[a-z0-9-]+` ovunque, non solo negli attributi.
+
+**Esito** — fatti i punti 1, 2 e 4; il 3 è deciso.
+
+1. `ps-icons.woff` cancellato e `src:` ridotto al solo `woff2`. Erano 180.288
+   byte di set completo che nessun browser scaricava.
+2. `tools/build-icons.py`, sul modello di `tools/build-css.sh`: censisce le
+   classi `bi-*` ovunque compaiano (**60**, non più 59: mancava `bi-hash`,
+   l'icona della voce Labels, ed è il bug che ha aperto la issue), le mappa ai
+   codepoint e rigenera `ps-icons.woff2` (5.256 byte) e `ps-icons.css`.
+   Fallisce, invece di indovinare, se una classe non esiste nel set completo,
+   se l'output è anormalmente piccolo o se un file di output risulta ignorato
+   da git.
+3. **Dove vive il font completo**: né npm né un file versionato. Lo script
+   scarica lo zip ufficiale di Bootstrap Icons 1.13.1 in `tools/`, ignorato da
+   git, e ne verifica lo SHA-256 (zip e font) prima di usarlo. Il server non
+   esegue nulla: l'output compilato resta versionato, come per il CSS.
+4. La guardia è `pyspendless/test/test_gh20.py`, 24 controlli in quattro
+   sezioni: ogni `bi-*` usata ha la sua regola `::before`, `--controlla`
+   rifiuta una classe inesistente con exit 1 e senza traceback, `--censisci`
+   non scrive niente.
+
+**Due cose restano aperte**, nessuna delle due blocca la chiusura:
+
+- **Lo script non è idempotente**: `fontTools` riscrive `head.modified` a ogni
+  salvataggio, e poiché il woff2 è compresso due build identiche danno due
+  file diversi (misurato: 5.150 byte diversi su 5.252). Si corregge con
+  `TTFont(..., recalcTimestamp=False)`, verificato. Decisione dell'utente il
+  2026-12-15: non si corregge ora.
+- `fonttools` e `brotli` sono strumenti di sviluppo, da installare a mano nel
+  venv (`pip install fonttools brotli`); fuori da `requirements.txt`, perché il
+  server si aggiorna con `git pull` e non installa niente. Lo script lo dice nel
+  messaggio d'errore.
 
 ### MB-014 — `test_task1_3.py` non misurava niente · risolta il 2026-12-10
 

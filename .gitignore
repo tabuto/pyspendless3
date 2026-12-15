@@ -24,6 +24,12 @@ prompt.md
 tools/tailwindcss
 tools/tailwindcss.tmp
 
+# Task gh-20: zip di Bootstrap Icons 1.13.1, scaricato da tools/build-icons.py
+# (~1,7 MB, riscaricabile: lo SHA-256 e' fissato nello script). Il font SUBSET
+# invece va versionato, come il CSS: il deploy e' un git pull.
+tools/bootstrap-icons-1.13.1.zip
+tools/bootstrap-icons-1.13.1.zip.tmp
+
 # Styleguide resa per la verifica locale (tools/ui-styleguide.py).
 # La sorgente versionata è pyspendless/templates/_styleguide.html.
 pyspendless/static/_styleguide.rendered.html

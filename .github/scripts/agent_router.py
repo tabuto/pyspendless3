@@ -9,14 +9,30 @@ modulo nel job route e applica quello che riceve; non decide nulla da solo.
 Solo libreria standard, Python 3.9.
 """
 
+import importlib.util
 import json
 import os
 import re
 import sys
 
-# Il solo autore autorizzato a muovere la pipeline. La guardia e' qui e nel
-# workflow: la label e' l'ingresso principale, non solo i commenti.
-OWNER = 'tabuto'
+# Il config si carica per path dal file fratello, non con un import normale:
+# questo modulo viene eseguito dal workflow con `python3 .github/scripts/...`,
+# e in quel caso la cartella dello script e' gia' in sys.path, ma quando lo
+# carica run_phases.py (per path, dal branch di default) non lo e'. Caricarlo
+# per path funziona in tutti e due i casi.
+_SPEC_CFG = importlib.util.spec_from_file_location(
+    'agentic_config', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   'agentic_config.py'))
+agentic_config = importlib.util.module_from_spec(_SPEC_CFG)
+_SPEC_CFG.loader.exec_module(agentic_config)
+
+CFG = agentic_config.carica()
+
+# Chi puo' muovere la pipeline: `owners` del config (issue #15). La guardia e'
+# qui e nel workflow, perche' la label e' un ingresso quanto i commenti. Nel
+# workflow il confronto e' con il proprietario del repo, che GitHub conosce da
+# se': un file non si puo' leggere prima del checkout.
+OWNERS = list(CFG['owners'])
 
 # Marker del commento di piano. Il piano viene aggiornato in place (D7): il
 # numero di versione nel marker serve a datarlo e a ritrovarlo fra i commenti.
@@ -174,9 +190,9 @@ def next_state(state, event, actor):
     `event` e' una delle forme in fasi/fase-3.md, 3b: 'label:agent:go',
     il testo di un comando, 'phases:green' o 'phases:blocked'.
     """
-    if actor != OWNER:
-        return None, 'autore non autorizzato ({}): la pipeline la muove solo {}'.format(
-            actor, OWNER)
+    if actor not in OWNERS:
+        return None, 'autore non autorizzato ({}): la pipeline la muovono solo {}'.format(
+            actor, ', '.join(OWNERS))
 
     if event.startswith('label:'):
         if event != 'label:' + LABEL_GO:

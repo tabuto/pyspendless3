@@ -49,18 +49,19 @@ Il controllo si fa con `git diff --name-only`, non con `git status`.
 L'ordine è: test verdi → perimetro → commit. Invertirlo mette in repo un diff
 che la CI poi rifiuta, e la fase sembra "fatta".
 
-## 4. Le quattro suite di regressione restano verdi
+## 4. Le regressioni restano verdi
+
+Quali siano lo dice `regression` in
+[`.agentic/config.json`](configuration.md) — sono comandi, non nomi di file, e
+si eseguono così come sono scritti:
 
 ```bash
-cd pyspendless
-.venv/bin/python test/test_task19_0.py
-.venv/bin/python test/test_task22_0.py
-.venv/bin/python test/test_task23_0.py
-.venv/bin/python test/test_task26_0.py
+python3 .github/scripts/agentic_config.py get regression \
+  | while read -r C; do bash -c "$C" || echo "ROSSO: $C"; done
 ```
 
-Nessuna di queste passa da verde a rosso. Sono quattro: non ce n'è una quinta
-da cercare. (`test/test_task1_3.py` è stato rimosso il 2026-12-10: non aveva
+Oggi sono le quattro suite di `CLAUDE.md`. Nessuna di queste passa da verde a
+rosso, e non ce n'è una quinta da cercare. (`test/test_task1_3.py` è stato rimosso il 2026-12-10: non aveva
 assert e dava exit 0 sempre — MB-014.)
 
 Prima di dichiarare chiusa una fase si rieseguono anche le **sezioni delle fasi

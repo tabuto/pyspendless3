@@ -49,7 +49,10 @@ perché sul server non c'è Node.
 | strumento per assistenti esterni | `mcp_server.py` |
 
 Chi esegue: il Python è di `ps-py`, la presentazione (template, JS, CSS) è di
-`ps-ui`. Una fase che tocca entrambi è due fasi.
+`ps-ui`. Una fase che tocca entrambi è due fasi. (Questo file è la mappa di
+*questo* progetto: nominare gli esecutori e i file di `pyspendless/` qui dentro
+è giusto. Il confine fra ciò che è configurazione della pipeline e ciò che è
+contenuto del repo ospite sta in [configuration.md](configuration.md).)
 
 ## Le quattro trappole che costano più tempo
 

@@ -34,7 +34,12 @@ if 'pyspendless.db' in URL:
     sys.exit('seed_ci_db: DATABASE_URL punta a pyspendless.db (il database di '
              'sviluppo), rifiuto')
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Il file sta in .agentic/, quindi il repo e' UN livello sopra. Finche' stava in
+# .github/scripts/ i livelli erano due, e spostandolo (issue #15) il percorso e'
+# rimasto indietro: `import conf` falliva con ModuleNotFoundError dentro il
+# setup, cioe' prima che qualunque fase partisse. Si ricava dalla cartella del
+# file e non si scrive a mano, cosi' spostarlo di nuovo non lo rompe.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'pyspendless'))
 
 import conf  # noqa: E402  (deve venire dopo i controlli sopra e il sys.path)

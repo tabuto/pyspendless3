@@ -10,17 +10,18 @@ Quarto passo della pipeline, fatto a mano su **una** fase.
 1. **Leggi il file di fase** `issue/gh-<n>/fasi/fase-<k>.md`, o
    `backlog/taskN-0-<slug>/fasi/fase-<k>.md` per un task scritto a mano: è il
    mandato. "File che puoi toccare" è un elenco chiuso.
-2. **Lancia l'esecutore** indicato in "Chi" (`ps-py` o `ps-ui`) con il modello
-   del suo profilo. Il prompt è il file di fase, non una sua parafrasi.
+2. **Lancia l'esecutore** indicato in "Chi" (uno degli `executors` di
+   `.agentic/config.json`) con il modello del suo profilo. Il prompt è il file
+   di fase, non una sua parafrasi.
 3. **Esegui "Fatto quando"** così com'è scritto.
-4. **Esegui le quattro suite di regressione** di `CLAUDE.md`:
+4. **Esegui le regressioni**, cioè i comandi di `regression` nel config:
 
    ```bash
-   cd pyspendless
-   for t in 19 22 23 26; do .venv/bin/python test/test_task${t}_0.py || echo "ROSSO: $t"; done
+   python3 .github/scripts/agentic_config.py get regression \
+     | while read -r C; do bash -c "$C" || echo "ROSSO: $C"; done
    ```
 
-   Sono quattro: non ce n'è una quinta da cercare.
+   Sono quelle, tutte: non se ne salta una e non se ne cerca una in più.
 5. **Verifica il perimetro** e solo allora committa:
 
    ```bash

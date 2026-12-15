@@ -613,8 +613,16 @@ def check_security(checker):
         text = read(os.path.join(WORKFLOWS, name)) or ''
         etichetta = '.github/workflows/{}'.format(name)
 
-        checker.check('{}: guardia sull\'autore (sender.login == {})'.format(etichetta, OWNER),
-                      'github.event.sender.login' in text and OWNER in text,
+        # Dalla issue #15 il nome dell'owner non sta piu' nel workflow: il
+        # confronto e' con github.repository_owner, che GitHub conosce da se'
+        # (un file non si puo' leggere prima del checkout), e la lista completa
+        # degli autorizzati sta in owners nel config, dove la legge il router.
+        # Il controllo che conta resta lo stesso: la guardia c'e' su ogni job,
+        # perche' la label e' un ingresso quanto i commenti.
+        checker.check('{}: guardia sull\'autore, senza nomi scritti a mano'.format(etichetta),
+                      'github.event.sender.login' in text
+                      and 'github.repository_owner' in text
+                      and OWNER not in text,
                       'la label e\' l\'ingresso principale, non solo i commenti')
         checker.check('{}: permissions esplicito e mai write-all'.format(etichetta),
                       re.search(r'^\s*permissions:', text, re.M) is not None
@@ -897,21 +905,30 @@ def check_phases(checker):
     #    Si guarda l'elenco esposto dal modulo, non il sorgente: un commento che
     #    spiega perche' test_task1_3.py e' escluso e' corretto, e un controllo
     #    testuale lo boccerebbe.
+    # Dalla issue #15 l'elenco non vive qui ma in `regression` del config, e le
+    # voci sono COMANDI, non nomi di file: il modulo non deve piu' sapere con
+    # quale interprete e da quale cartella si esegue una suite. Il controllo
+    # cambia forma e non sostanza: le quattro suite di CLAUDE.md devono esserci
+    # tutte, nominate dentro i comandi.
     elenchi = [v for v in vars(mod).values()
-               if isinstance(v, (list, tuple))
+               if isinstance(v, (list, tuple)) and v
                and all(isinstance(x, str) for x in v)
-               and 'test_task19_0.py' in v]
-    checker.check('run_phases.py espone l\'elenco delle suite di regressione',
+               and any('test_task19_0.py' in x for x in v)]
+    checker.check('run_phases.py espone le regressioni, prese dal config',
                   bool(elenchi),
-                  'serve una sequenza a livello di modulo con le suite di CLAUDE.md')
+                  'serve una sequenza a livello di modulo con i comandi di regression')
     if elenchi:
         suite = elenchi[0]
-        assenti = [s for s in REGRESSIONE if s not in suite]
-        checker.group('l\'elenco ha le 4 suite di regressione di CLAUDE.md',
+        unito = '\n'.join(suite)
+        assenti = [s for s in REGRESSIONE if s not in unito]
+        checker.group('le regressioni coprono le 4 suite di CLAUDE.md',
                       assenti, len(REGRESSIONE))
-        checker.check('test_task1_3.py non e\' nell\'elenco (e\' gia\' rosso e non e\' '
+        checker.check('sono comandi eseguibili, non nomi di file (un nome obbliga il '
+                      'codice a sapere com\'e\' fatto il progetto)',
+                      all(' ' in x for x in suite), list(suite)[:1])
+        checker.check('test_task1_3.py non c\'e\' (e\' gia\' rosso e non e\' '
                       'colpa di chi se lo trova davanti)',
-                      not [x for x in suite if 'test_task1_3' in x], list(suite))
+                      'test_task1_3' not in unito, list(suite))
     sorgente = read(os.path.join(SCRIPTS, 'run_phases.py')) or ''
     checker.check('il perimetro si verifica con git diff --name-only, non con git status '
                   '(i file non tracciati vanno contati)',
@@ -982,22 +999,38 @@ def check_phases(checker):
     blocco = re.search(r'^  fasi:.*?(?=^  \w[\w-]*:|\Z)', agent, re.M | re.S)
     fasi_job = blocco.group(0) if blocco else ''
     checker.check('agent.yml ha un job fasi da ispezionare', bool(fasi_job))
+    # Dalla issue #15 questi tre fatti non stanno piu' nel workflow ma nel
+    # comando `setup` del config, che il job invoca e basta. Si controllano
+    # dove sono finiti: il workflow deve chiamare il setup prima di eseguire, e
+    # il setup deve fare le tre cose nell'ordine giusto.
+    setup_sh = read('.agentic', 'setup.sh') or ''
     if fasi_job:
-        checker.check('il job fasi prepara un database usa-e-getta via DATABASE_URL',
-                      'DATABASE_URL' in fasi_job,
-                      'le regressioni di _verifica non devono toccare il DB di .env')
-        posto_seme = fasi_job.find('seed_ci_db')
+        posto_setup = fasi_job.find('agentic_config.py get setup')
         posto_esegui = fasi_job.find('run_phases.py esegui')
-        checker.check('il job fasi semina il database prima di eseguire le fasi',
-                      posto_seme != -1 and posto_esegui != -1
-                      and posto_seme < posto_esegui,
-                      'senza seme ogni fase e\' rossa su test_task19_0.py')
-        # Qui il venv del progetto SI: il job lo crea e ci installa le
-        # dipendenze. In ci.yml no, e la sezione 'ci' controlla l'opposto.
-        checker.check('il seme gira con l\'interprete del venv, dove stanno le dipendenze',
-                      re.search(r'\.venv/bin/python\s+\.github/scripts/seed_ci_db\.py',
-                                fasi_job) is not None,
-                      'con python3 di sistema e\' ModuleNotFoundError: sqlalchemy')
+        checker.check('il job fasi prepara l\'ambiente prima di eseguire le fasi, '
+                      'chiedendo il comando al config',
+                      posto_setup != -1 and posto_esegui != -1
+                      and posto_setup < posto_esegui,
+                      'senza ambiente ogni fase e\' rossa per un difetto non suo')
+        checker.check('il workflow non sa piu\' come si prepara questo progetto '
+                      '(niente venv ne\' pip ne\' seme scritti nel job)',
+                      'python3 -m venv' not in fasi_job
+                      and 'pip install' not in fasi_job
+                      and 'seed_ci_db' not in fasi_job)
+    checker.check('il setup prepara un database usa-e-getta via DATABASE_URL',
+                  'DATABASE_URL' in setup_sh,
+                  'le regressioni di _verifica non devono toccare il DB di .env')
+    posto_seme = setup_sh.find('seed_ci_db')
+    posto_venv = setup_sh.find('-m venv')
+    checker.check('il setup semina il database, e lo fa dopo aver creato il venv',
+                  posto_seme != -1 and posto_venv != -1 and posto_venv < posto_seme,
+                  'senza seme ogni fase e\' rossa su test_task19_0.py')
+    # Qui il venv del progetto SI: il setup lo crea e ci installa le
+    # dipendenze. In ci.yml no, e la sezione 'ci' controlla l'opposto.
+    checker.check('il seme gira con l\'interprete del venv, dove stanno le dipendenze',
+                  re.search(r'\.venv/bin/python\s+\.agentic/seed_ci_db\.py',
+                            setup_sh) is not None,
+                  'con python3 di sistema e\' ModuleNotFoundError: sqlalchemy')
 
     # 11. Il commit di una fase verde va sul branch SUBITO. Senza push il
     #     lavoro nasce sul runner e muore con lui, mentre lo stato lo registra
@@ -1221,9 +1254,15 @@ def check_ci(checker):
                   ci.index('seed_ci_db') < ci.index('test_task19_0.py')
                   if 'seed_ci_db' in ci and 'test_task19_0.py' in ci else False,
                   'il seme va prima, e deve includere una RecurrentMovement')
-    checker.check('.github/scripts/seed_ci_db.py esiste ed e\' idempotente',
-                  'RecurrentMovement' in (read(os.path.join(SCRIPTS, 'seed_ci_db.py')) or ''),
+    # Dalla issue #15 il seme sta in .agentic/, con il config e il setup: e'
+    # codice DI PROGETTO (sa le tabelle e i dati di pyspendless), non codice
+    # della pipeline. Tenerlo fra gli script della pipeline era l'unico motivo
+    # per cui il grep dei riferimenti al progetto aveva bisogno di un'eccezione.
+    checker.check('.agentic/seed_ci_db.py esiste ed e\' idempotente',
+                  'RecurrentMovement' in (read('.agentic', 'seed_ci_db.py') or ''),
                   'senza una ricorrente il contratto DOM del task19-0 non passa')
+    checker.check('il seme non sta piu\' fra gli script della pipeline',
+                  not os.path.exists(os.path.join(SCRIPTS, 'seed_ci_db.py')))
 
     owners = read('CODEOWNERS') or read('.github', 'CODEOWNERS') or ''
     checker.check('CODEOWNERS esiste', bool(owners.strip()))

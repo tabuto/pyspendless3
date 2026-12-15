@@ -119,13 +119,15 @@ CI della PR.
 
 ## Chi esegue
 
-Le fasi di un task le eseguono i subagent **durevoli** `ps-py` e `ps-ui`, con il
-modello del loro profilo (`CLAUDE.md` → "Delega a subagent"). Non si creano
-profili nuovi per task: il mandato sta nel file di fase, non nel profilo.
+Le fasi di un task le eseguono i subagent **durevoli** elencati in `executors`
+di [`.agentic/config.json`](configuration.md), con il modello del loro profilo
+(`CLAUDE.md` → "Delega a subagent"). Non si creano profili nuovi per task: il
+mandato sta nel file di fase, non nel profilo.
 
 Per ogni fase, in ordine: si lancia l'agente, si esegue "Fatto quando" così
-com'è scritto, si rieseguono le quattro suite di regressione, si verifica il
-perimetro dei file toccati, e **solo allora** si committa `[#n][F<k>]`.
+com'è scritto, si rieseguono le regressioni (`regression` del config), si
+verifica il perimetro dei file toccati, e **solo allora** si committa
+`[#n][F<k>]`.
 Un passo che fallisce ferma la fase lì.
 
 Escalation: due tentativi con il modello del profilo, uno con `sonnet`, poi

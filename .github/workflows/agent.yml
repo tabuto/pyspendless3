@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   route:
-    if: github.event.sender.login == 'tabuto'
+    if: github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -54,6 +54,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+
+      # Il config di progetto si verifica PRIMA di decidere qualunque cosa. Se
+      # manca o e' malformato, il router direbbe "autore non autorizzato" (la
+      # lista owners sta li'), cioe' darebbe un motivo falso a un comando
+      # legittimo. Meglio fermarsi qui, dove il messaggio dice la verita'.
+      - name: Config della pipeline
+        run: python3 .github/scripts/agentic_config.py verifica
 
       # Per gli eventi di una PR si risale alla issue dal ramo agent/<n>-<slug>
       # e se ne leggono le label: lo stato sta sulla issue, non sulla PR.
@@ -122,7 +129,7 @@ jobs:
 
   triage:
     needs: route
-    if: needs.route.outputs.job == 'triage' && github.event.sender.login == 'tabuto'
+    if: needs.route.outputs.job == 'triage' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -167,7 +174,7 @@ jobs:
 
   piano:
     needs: route
-    if: needs.route.outputs.job == 'piano' && github.event.sender.login == 'tabuto'
+    if: needs.route.outputs.job == 'piano' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -207,7 +214,7 @@ jobs:
 
   task:
     needs: route
-    if: needs.route.outputs.job == 'task' && github.event.sender.login == 'tabuto'
+    if: needs.route.outputs.job == 'task' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -221,6 +228,12 @@ jobs:
       TRANSITORIO: agent:tasking
     steps:
       - uses: actions/checkout@v4
+      # Il percorso del metro non si scrive nel prompt: lo dice metro_pattern
+      # del config. Scritto a mano, sarebbe il posto in cui la pipeline torna a
+      # sapere com'e' fatto il progetto - e cambiando il config resterebbe
+      # indietro proprio nel prompt che vieta di toccarlo.
+      - name: Percorso del metro
+        run: echo "METRO=$(python3 .github/scripts/agentic_config.py metro "$NUMERO")" >> "$GITHUB_ENV"
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -230,7 +243,7 @@ jobs:
             che e' un commento. Sulla issue #${{ needs.route.outputs.numero }}
             prepara la checklist e la cartella issue/gh-${{ needs.route.outputs.numero }}/
             con spec.md e fasi/fase-1.md in avanti. NON scrivere fase-0.md e NON
-            scrivere pyspendless/test/test_gh${{ needs.route.outputs.numero }}.py:
+            scrivere ${{ env.METRO }}:
             sono il metro, li scrive l'utente al gate. Apri il branch
             agent/${{ needs.route.outputs.numero }}-<slug> e una PR draft verso main.
             Il piano approvato e' l'ultimo commento con il marker agent:plan.
@@ -249,7 +262,7 @@ jobs:
 
   fasi:
     needs: route
-    if: needs.route.outputs.job == 'fasi' && github.event.sender.login == 'tabuto'
+    if: needs.route.outputs.job == 'fasi' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -268,30 +281,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      # Le regressioni girano su un database usa-e-getta del job, mai su .env.
-      # RUNNER_TEMP si usa come variabile di shell e non come espressione
-      # ${{ runner.temp }}: il contesto runner non esiste ancora quando GitHub
-      # valuta env a livello di job, e il workflow viene rifiutato prima di partire.
-      - name: Database usa-e-getta
-        run: echo "DATABASE_URL=sqlite:///$RUNNER_TEMP/agent-ci.db" >> "$GITHUB_ENV"
-
-      # "Fatto quando" e le regressioni usano il venv del progetto (3.10, come
-      # il venv locale e il virtualenv del server: CLAUDE.md, "Ambiente").
+      # Un solo passo di ambiente: il comando lo dichiara `setup` nel config
+      # (issue #15). Che cosa serva a questo progetto - quale venv, quali
+      # dipendenze, quale database usa-e-getta - non lo sa piu' il workflow, che
+      # prima lo sapeva in tre step. Lo script esporta in GITHUB_ENV cio' che
+      # devono vedere anche i passi successivi.
       - name: Ambiente del progetto
-        run: |
-          python3 -m venv pyspendless/.venv
-          pyspendless/.venv/bin/pip install -q -r pyspendless/requirements.txt
-
-      # Il seme va dopo il venv e prima di esegui. run_phases.py, dopo ogni
-      # fase, rigira le quattro suite di regressione, e test_task19_0.py LEGGE
-      # il database invece di crearselo: senza schema e' OperationalError, con
-      # lo schema e senza dati e' uno SkipTest. In entrambi i casi la verifica
-      # della fase fallisce per assenza di dati, l'escalation brucia i tre
-      # tentativi e la issue finisce in agent:blocked accusando l'agente di un
-      # difetto dell'infrastruttura. Si invoca col python del venv: le
-      # dipendenze stanno la', non nell'interprete di setup-python.
-      - name: Seme del database usa-e-getta
-        run: pyspendless/.venv/bin/python .github/scripts/seed_ci_db.py
+        run: bash -c "$(python3 .github/scripts/agentic_config.py get setup)"
 
       - name: CLI di Claude Code
         run: npm install -g @anthropic-ai/claude-code
@@ -300,7 +296,15 @@ jobs:
       # leggerebbe il codice del branch dell'agente, e una fase con .github/ nel
       # perimetro potrebbe riscrivere il codice che la giudica.
       - name: Copia gli script della pipeline
-        run: cp -r .github/scripts "$RUNNER_TEMP/scripts"
+        run: |
+          cp -r .github/scripts "$RUNNER_TEMP/scripts"
+          # Anche il config: dice quali sono i path protetti, cioe' concorre al
+          # giudizio quanto il codice. Lasciarlo nel checkout vorrebbe dire
+          # leggerlo dal branch dell'agente, dopo che esegui ha cambiato ramo.
+          # E' protetto (`.agentic/` sta in protected.always), ma il motivo per
+          # cui gli script si copiano e' proprio non dipendere da quella
+          # protezione.
+          cp .agentic/config.json "$RUNNER_TEMP/config.json"
       - id: esegui
         name: Esegui le fasi
         run: python3 .github/scripts/run_phases.py esegui "$NUMERO" "$FASE"
@@ -312,11 +316,13 @@ jobs:
         if: always() && steps.esegui.outcome != 'cancelled'
         env:
           ESEGUI_OUTCOME: ${{ steps.esegui.outcome }}
-        run: python3 "$RUNNER_TEMP/scripts/run_phases.py" esito "$NUMERO" "$ESEGUI_OUTCOME"
+        run: |
+          AGENTIC_CONFIG="$RUNNER_TEMP/config.json" \
+            python3 "$RUNNER_TEMP/scripts/run_phases.py" esito "$NUMERO" "$ESEGUI_OUTCOME"
 
   pr-ready:
     needs: [route, fasi]
-    if: always() && needs.fasi.outputs.esito == 'phases:green' && github.event.sender.login == 'tabuto'
+    if: always() && needs.fasi.outputs.esito == 'phases:green' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

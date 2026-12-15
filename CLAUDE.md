@@ -120,7 +120,7 @@ cd pyspendless
 Suite di regressione verde in CI al 2026-12-10, su Python 3.10 — queste quattro
 non devono passare da verde a rosso. Dal task29-0 girano da sole su ogni PR
 verso `main` (`.github/workflows/ci.yml`), su un database usa-e-getta seminato
-da `.github/scripts/seed_ci_db.py`:
+da `.agentic/seed_ci_db.py`:
 
 ```bash
 cd pyspendless

@@ -1,10 +1,12 @@
 # Fase N — <titolo breve: cosa esiste dopo questa fase>
 
-**Chi**: subagent **`ps-py`** / **`ps-ui`** / **agente principale**.
+**Chi**: subagent **`<uno degli `executors` di `.agentic/config.json`>`** /
+**agente principale**.
 **Dipende da**: `Fase <k>` (<cosa deve essere vero>), oppure `niente`.
-**Fatto quando**: `cd pyspendless && .venv/bin/python test/test_gh<n>.py <sezione>`
-esce con **exit code 0**, le sezioni delle fasi precedenti restano verdi, e le
-quattro suite di regressione di `CLAUDE.md` restano verdi.
+**Fatto quando**: il comando che esegue la sezione `<sezione>` del metro
+(`metro_pattern` del config, con `<n>` = numero della issue) esce con **exit
+code 0**, le sezioni delle fasi precedenti restano verdi, e le regressioni
+(`regression` del config) restano verdi.
 **File che puoi toccare**: `<path/uno.py>`, `<path/due.html>`. **Nient'altro** —
 non <il file di un'altra fase>, non il test, non `CLAUDE.md`.
 **Riferimento**: [spec.md](../spec.md) → "<sezione della specifica>".

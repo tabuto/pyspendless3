@@ -60,19 +60,35 @@ pipeline si può discutere in una issue senza azionarla.
 | `/revise F<k> <istruzioni>` | implementazione | riesegue la fase `k` con istruzioni in più |
 | `/edit` | piano | il piano che hai modificato a mano è quello buono: prendilo così |
 | `/skip-tasks` | piano | forza il percorso S su una issue classificata M o L |
-| `/run F<k>` | implementazione | esegue **solo** la fase `k`, anche se già chiusa |
+| `/run F<k>` | implementazione, PR in review | esegue **solo** la fase `k`, anche se già chiusa |
 | `/model F<k> <modello>` | implementazione | forza il modello di quella fase |
-| `/fix <testo>` | PR in review | torna a implementare sullo stesso branch |
+| `/fix F<k> <testo>` | PR in review | torna a implementare: riesegue la fase `k` con il tuo testo |
 | `/retry` | `agent:blocked` | rilancia lo step da cui si era bloccato |
 | `/abort` | sempre | chiude: `agent:aborted`, branch e PR draft restano |
 
-La fase è obbligatoria in `/run`: `/run` da solo non è un comando. `f3` e `F03`
-si scrivono come vuoi, diventano `F3`.
+**La fase è obbligatoria in `/run` e in `/fix`.** Non è pignoleria: senza, il
+job parte, trova tutte le fasi già in `fatte`, non ne esegue **nessuna** e
+riporta verde — la pipeline dice di aver corretto qualcosa che non ha toccato.
+È successo sulla #20, e per far rieseguire una fase si doveva modificare a mano
+il commento di stato (issue #23). `f3` e `F03` si scrivono come vuoi, diventano
+`F3`.
+
+**Il testo che scrivi arriva davvero all'esecutore.** Le istruzioni di
+`/revise F<k> …` e `/fix F<k> …` si accodano al file di fase, dichiarate per
+quello che sono: chiariscono il mandato, non lo sostituiscono — il perimetro, il
+"Fatto quando" e i divieti restano quelli del file, che è il contratto approvato
+al gate. Fino al 2026-12-15 quel testo veniva letto, validato e buttato.
+
+Una **review GitHub con "changes requested"** vale come `/fix`: il corpo della
+review diventa il comando, quindi deve cominciare con `F<k>`. Senza, la pipeline
+risponde che vuole la fase.
 
 Un comando non valido **nello stato corrente** non viene ignorato in silenzio:
 il workflow commenta il motivo e ti elenca i comandi validi adesso. Un comando
 ignorato senza spiegazione è il modo più sicuro di far pensare che la pipeline
-sia rotta.
+sia rotta. E un comando scritto bene a cui manca un pezzo si sente dire *cosa*
+manca: «`/fix` vuole il testo che dice cosa correggere», non «non è un comando
+valido».
 
 ## Dove vive il lavoro
 
@@ -99,12 +115,23 @@ Alla fine del triage la issue è **S**, **M** o **L**, e la taglia decide
 `tasker` ha il divieto di scriverlo.
 
 Il metro è un path protetto, ma la protezione agisce **per commit**, non sul
-diff della PR: un commit di fase (`[#n][F<k>]`) non può toccare nessun path
-protetto, mentre un commit che *non* è di una fase può **aggiungere** il metro
-e il contratto — è quello che fai tu al gate, ed è quello che fa il `tasker`
-con `spec.md` — e non può modificarli né cancellarli. `fase-0.md` invece non è
-protetto: la cartella delle fasi resta scrivibile, perché una fase che
-chiarisce il proprio mandato è lecita.
+diff della PR. Tre criteri, non due:
+
+| Commit | Sul metro e sul contratto |
+|---|---|
+| di fase (`[#n][F<k>]`) | niente, mai: è l'esecutore |
+| del gate (`[gate] …`) | può **aggiungere e modificare**, mai cancellare |
+| ogni altro | può solo **aggiungere** (è il `tasker` con `spec.md`) |
+
+**Se correggi il metro sul branch, il soggetto del commit comincia con
+`[gate]`.** Senza quel prefisso la CI boccia la PR, e giustamente: `M` sul metro
+senza dichiararsi è indistinguibile da un agente che si accorcia il metro. Il
+gradino di mezzo è nato sulla #20, dove la regola a due livelli vietava la
+modifica a chiunque — quindi anche a chi il metro lo tiene — e la correzione che
+avrebbe fatto vedere un difetto in CI non era committabile (issue #23).
+
+`fase-0.md` invece non è protetto: la cartella delle fasi resta scrivibile,
+perché una fase che chiarisce il proprio mandato è lecita.
 
 Senza `fase-0.md` il job `fasi` **non parte affatto**: `fase-1.md` dipende da
 `Fase 0`, e il caricamento si rifiuta nominando `F0` che manca. È voluto —
@@ -136,8 +163,20 @@ se la fase 3 ha già bruciato due tentativi, un `/run F3` riparte già da `sonne
 
 ## Dove finisce
 
-Tutte le fasi verdi → la PR passa da draft a ready con `Closes #n`, la tabella
-fase→commit, l'esito dei test e le note sui rischi.
+Tutte le fasi verdi → la PR porta nel corpo la tabella fase→commit (con modello
+e tentativi di ciascuna), il metro con cui si verifica e le note sui rischi — che
+non sono inventate: sono le fasi che hanno chiuso oltre il primo tentativo. Il
+blocco si innesta sotto quello che ha scritto il `tasker`, senza toccare il suo
+`Closes #n`, e si sostituisce in place se il giro si ripete.
+
+Poi la PR passa da draft a ready. **Se il flip viene rifiutato** — il
+`GITHUB_TOKEN` di Actions non può toglierlo, ed è successo su entrambe le PR dei
+piloti — la pipeline commenta la issue dicendoti di farlo a mano e **non**
+fallisce: un giro riuscito non diventa rosso per l'ultimo centimetro.
+
+Quando chiudi la issue, le label `agent:*` se ne vanno da sole. Una issue chiusa
+che dichiara `agent:pr-review` è uno stato che mente, ed è anche il modo più
+facile di non accorgersi che una pipeline è rimasta aperta davvero.
 
 **Il merge e il tag li fai tu.** La pipeline non li fa, e non per prudenza: è la
 prima regola non negoziabile di `CLAUDE.md`, il versionamento lo decide

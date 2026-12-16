@@ -225,6 +225,13 @@ Due regole che rendono la delega sensata:
 2. **Un subagent non modifica il metro.** Se un caso di test gli sembra
    sbagliato, si ferma e lo dice.
 
+Nella pipeline agentica questa seconda regola è un presidio in CI, non una buona
+intenzione: sul branch di una issue il metro si può **aggiungere** in un commit
+qualunque, ma per **modificarlo** il soggetto del commit deve cominciare con
+`[gate]` — è il modo in cui chi tiene il metro si dichiara. Senza quel prefisso
+la CI boccia la PR. Vedi `docs/agentic/workflow.md`, "Il passo che non è
+automatico".
+
 ## Rilascio / Deploy
 
 > **Il deploy è MANUALE.** La GitHub Action `.github/workflows/deploy.yml` è

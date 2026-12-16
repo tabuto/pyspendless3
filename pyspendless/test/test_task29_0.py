@@ -363,7 +363,11 @@ TRANSIZIONI = [
     ('agent:implementing', 'phases:blocked', 'agent:blocked', None),
     ('agent:implementing', '/revise F3 usa il repository', 'agent:implementing', 'fasi'),
     ('agent:implementing', '/run F3', 'agent:implementing', 'fasi'),
-    ('agent:pr-review', '/fix manca il 404', 'agent:implementing', 'fasi'),
+    # Dalla issue #23 /fix e /run da pr-review vogliono la fase: senza, il job
+    # partiva, trovava tutte le fasi in `fatte`, non ne eseguiva nessuna e
+    # riportava verde.
+    ('agent:pr-review', '/fix F1 manca il 404', 'agent:implementing', 'fasi'),
+    ('agent:pr-review', '/run F1', 'agent:implementing', 'fasi'),
     ('agent:triaged', '/abort', 'agent:aborted', None),
     ('agent:implementing', '/abort', 'agent:aborted', None),
     ('agent:pr-review', '/abort', 'agent:aborted', None),
@@ -372,7 +376,11 @@ TRANSIZIONI = [
 # Coppie che NON sono in tabella: (None, motivo), mai un'eccezione.
 NON_IN_TABELLA = [
     (None, '/approve'),
-    ('agent:triaged', '/fix manca il 404'),
+    ('agent:triaged', '/fix F1 manca il 404'),
+    # /fix senza fase non e' piu' una transizione: e' un rifiuto con il motivo.
+    ('agent:pr-review', '/fix manca il 404'),
+    ('agent:pr-review', '/fix'),
+    ('agent:pr-review', '/run'),
     ('agent:triaged', '/boh'),
     ('agent:plan-review', '/run F3'),
     ('agent:implementing', '/approve'),

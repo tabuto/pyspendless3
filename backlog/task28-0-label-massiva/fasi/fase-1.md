@@ -1,5 +1,14 @@
 # Fase 1 — Il repository
 
+> **Piano superato — 2026-12-18. Non eseguire questo file.**
+> È il piano a mano scritto il 2026-11-20, quando il task28-0 copriva la **sola
+> aggiunta** di label. Il task adesso comprende anche la **rimozione** e la
+> maschera che elenca le label del resultset filtrato
+> ([`../task28-spec.md`](../task28-spec.md)), e il piano per fase lo scrive la
+> **pipeline agentica** (task29-0), non questo file. Resta nel repo come storia:
+> il perimetro per fase che descrive è ancora un vincolo valido, il suo elenco di
+> casi no.
+
 **Chi**: subagent **`ps-py`** (haiku).
 **Dipende da**: Fase 0.
 **Fatto quando**: `cd pyspendless && .venv/bin/python test/test_task28_0.py repo`

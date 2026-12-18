@@ -1,5 +1,14 @@
 # Fase 0 — Il metro di misura
 
+> **Piano superato — 2026-12-18. Non eseguire questo file.**
+> È il piano a mano scritto il 2026-11-20, quando il task28-0 copriva la **sola
+> aggiunta** di label. Il task adesso comprende anche la **rimozione** e la
+> maschera che elenca le label del resultset filtrato
+> ([`../task28-spec.md`](../task28-spec.md)), e il piano per fase lo scrive la
+> **pipeline agentica** (task29-0), non questo file. Resta nel repo come storia:
+> il perimetro per fase che descrive è ancora un vincolo valido, il suo elenco di
+> casi no.
+
 **Chi**: **agente principale**. **Non si delega.**
 **Dipende da**: niente.
 **Fatto quando**: `pyspendless/test/test_task28_0.py` esiste,

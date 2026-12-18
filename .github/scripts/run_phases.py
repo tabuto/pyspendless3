@@ -13,10 +13,11 @@ agent_router.py, il modulo deve girare con il solo interprete di sistema.
 
 Sottocomandi, chiamati da .github/workflows/agent.yml, che non decide niente:
 
-    run_phases.py esegui <issue> [F<k>]
+    run_phases.py esegui <issue> [F<k>]      (le istruzioni in AGENT_ISTRUZIONI)
     run_phases.py stato-blocco <issue> <stato> <job>
     run_phases.py ripartenza <issue>
     run_phases.py esito <issue> <success|failure>
+    run_phases.py pr-pronta <issue>
 
 Lo stato per issue (contatore dei tentativi, fasi chiuse, punto di ripartenza)
 vive in un commento sulla issue, non nel repo: vedi fasi/fase-4.md, sezione 7.
@@ -83,6 +84,10 @@ PROTETTI = agentic_config.protetti(CFG)
 CAMPI_OBBLIGATORI = ['Chi', 'Dipende da', 'Fatto quando', 'File che puoi toccare']
 
 MARKER_STATO = '<!-- agent:state v1 -->'
+# Il blocco che pr-ready scrive nel corpo della PR. Si sostituisce in place come
+# il piano e lo stato, invece di accodarne uno nuovo a ogni giro; e si innesta
+# nel corpo del tasker senza cancellarlo, perche' li' c'e' il `Closes #n`.
+MARKER_PR = '<!-- agent:pr-ready v1 -->'
 MSG_DIFETTO = "L'implementazione si e' fermata: vedi il log del run. Per riprovare, /retry."
 
 # Identita' di chi committa le fasi. Il workflow puo' sovrascriverla con
@@ -328,8 +333,23 @@ def parse_state(testo):
 
 
 def render_state(stato):
+    """Il corpo del commento di stato: intestazione visibile, poi il JSON.
+
+    L'intestazione non e' decorazione. Questo commento e' l'unico oggetto della
+    pipeline che l'utente deve saper trovare e, in certi casi, modificare a
+    mano; il marker che lo identifica e' un commento HTML, quindi invisibile, e
+    senza titolo nel thread resta un blocco JSON capitato li'. Il 2026-12-15
+    non si e' trovato (issue #23, difetto 8).
+    """
     corpo = json.dumps(stato, sort_keys=True, ensure_ascii=False, indent=1)
-    return '{}\n```json\n{}\n```'.format(MARKER_STATO, corpo)
+    return (
+        '{marker}\n'
+        '### Stato della pipeline\n\n'
+        'Lo scrive il workflow e lo riscrive **in questo stesso commento** a ogni '
+        'passo: `fatte` sono le fasi chiuse, `fasi` i tentativi e il modello di '
+        'ciascuna, `stato`/`job` il punto da cui riparte `/retry`.\n\n'
+        '```json\n{corpo}\n```'
+    ).format(marker=MARKER_STATO, corpo=corpo)
 
 
 def _fondi(attuale, fondi):
@@ -365,7 +385,7 @@ def _gh(args):
     # directory non e' il repo, quindi il repository va dichiarato. Senza la
     # variabile resta il comportamento locale, con cwd nel repo.
     repo = os.environ.get('GITHUB_REPOSITORY')
-    if repo and args[0] == 'issue':
+    if repo and args[0] in ('issue', 'pr'):
         args = args + ['--repo', repo]
     proc = subprocess.run(['gh'] + args, cwd=None if repo else ROOT,
                           stdout=PIPE, stderr=PIPE)
@@ -547,11 +567,34 @@ def _commit(issue, fase, modificati):
     _git('push', 'origin', 'HEAD:refs/heads/' + branch)
 
 
-def _esegui_fase(issue, fase, chiuse):
+def prompt_di_fase(testo_fase, istruzioni=None):
+    """Il prompt dell'esecutore: il file di fase, piu' le istruzioni del comando.
+
+    Le istruzioni di `/revise F<k> ...` e `/fix F<k> ...` arrivavano al router,
+    venivano validate e buttate (issue #23, difetto 2). Si accodano in fondo,
+    dichiarate per quello che sono: chiariscono il mandato, non lo sostituiscono
+    - il perimetro, il "Fatto quando" e i divieti restano quelli del file, che
+    e' il contratto approvato al gate.
+    """
+    if not (istruzioni or '').strip():
+        return testo_fase
+    return (
+        '{}\n\n'
+        '---\n\n'
+        '## Istruzioni aggiuntive per questa riesecuzione\n\n'
+        'Le ha scritte l\'utente nel comando che ha rilanciato questa fase.\n'
+        'Chiariscono il mandato qui sopra, **non lo sostituiscono**: il perimetro,\n'
+        'il "Fatto quando" e i "Cosa NON fare" restano quelli del file di fase.\n'
+        'Se le istruzioni chiedessero di uscire dal perimetro, fermati e dillo.\n\n'
+        '{}\n'
+    ).format(testo_fase.rstrip('\n'), istruzioni.strip())
+
+
+def _esegui_fase(issue, fase, chiuse, istruzioni=None):
     chiave = 'F{}'.format(fase['k'])
     profilo_path = os.path.join(AGENTS, fase['chi'] + '.md')
     profilo = _corpo_profilo(_leggi(profilo_path))
-    prompt = _leggi(fase['path'])
+    prompt = prompt_di_fase(_leggi(fase['path']), istruzioni)
     while True:
         tentativo = int((load_state(issue)['fasi'].get(chiave) or {}).get('tentativi', 0)) + 1
         modello = next_attempt(fase['modello'], tentativo)
@@ -650,7 +693,7 @@ def _carica_fasi(issue):
     return order_phases([parse_phase(p) for p in percorsi])
 
 
-def esegui(issue, forzata=None):
+def esegui(issue, forzata=None, istruzioni=None):
     """Esegue le fasi del branch dell'issue. Su errore, lo stato dice da dove ripartire."""
     # La preparazione sta DENTRO il try: i suoi guasti - albero sporco, branch
     # assente, metro mancante - sono i piu' ripetibili che ci sono, perche'
@@ -661,6 +704,14 @@ def esegui(issue, forzata=None):
         _controlla_albero()
         _vai_al_branch(issue)
         fasi = _carica_fasi(issue)
+        # Una fase forzata che nel grafo non esiste non e' un no-op: e' un
+        # comando che non ha fatto quello che diceva. Senza questo controllo
+        # `/fix F9` su una issue di due fasi girava a vuoto e riportava verde
+        # (issue #23, difetto 1).
+        if forzata is not None and forzata not in [f['k'] for f in fasi]:
+            raise RuntimeError('F{} non esiste in questa issue: le fasi sono {}'.format(
+                forzata, ', '.join('F{}'.format(f['k']) for f in fasi) or 'nessuna'))
+        eseguite = 0
         for fase in fasi:
             if fase['k'] == 0:
                 # Il metro non lo esegue il job: lo scrive l'utente al gate e
@@ -679,7 +730,9 @@ def esegui(issue, forzata=None):
                 print('== F{} gia\' chiusa: si salta'.format(fase['k']))
                 continue
             chiuse = [p for p in fasi if p['k'] != fase['k'] and 'F{}'.format(p['k']) in fatte]
-            _esegui_fase(issue, fase, chiuse)
+            _esegui_fase(issue, fase, chiuse,
+                         istruzioni if forzata == fase['k'] else None)
+            eseguite += 1
     except Exception:
         # Lo stato dice a /retry da dove ripartire. Se anche questo fallisce, il
         # job resta rosso: non si perde l'errore originale.
@@ -689,14 +742,23 @@ def esegui(issue, forzata=None):
             print('stato di ripartenza non salvato: {}'.format(exc), file=sys.stderr)
         raise
     save_state(issue, {'stato': None, 'job': None})
-    print('tutte le fasi verdi')
+    if forzata is not None and not eseguite:
+        raise RuntimeError('F{} non e\' stata eseguita: il giro non ha toccato '
+                           'nessuna fase e non si puo\' dire verde'.format(forzata))
+    print('tutte le fasi verdi ({} eseguite in questo giro)'.format(eseguite))
 
 
 def esito(issue, outcome):
     """Applica la transizione di phases:green / phases:blocked con il router."""
     evento = 'phases:green' if outcome == 'success' else 'phases:blocked'
     stato = router.active_state(_labels(issue))
-    nuovo, job = router.next_state(stato, evento, router.OWNER)
+    # OWNERS[0] e non un nome: qui l'attore non e' una persona, e' la pipeline
+    # che chiude il proprio giro. La guardia sull'autore e' gia' passata a monte
+    # (il job gira solo per il proprietario del repo), ma next_state la vuole
+    # comunque, e darle un owner vero e' piu' onesto che allargarne la firma.
+    # Fino al 2026-12-15 questa riga diceva router.OWNER, che la issue #15 ha
+    # rinominato in OWNERS: AttributeError a ogni fine di `fasi`.
+    nuovo, job = router.next_state(stato, evento, router.OWNERS[0])
     if nuovo is None:
         raise RuntimeError(job)
     args = ['issue', 'edit', str(issue)]
@@ -708,6 +770,125 @@ def esito(issue, outcome):
     if evento == 'phases:blocked':
         _gh(['issue', 'comment', str(issue), '--body', MSG_DIFETTO])
     _scrivi_output(['esito={}'.format(evento), 'job={}'.format(job)])
+
+
+def fasi_dai_commit(commit):
+    """[(F<k>, titolo, sha)] dai commit di fase della PR, in ordine di fase.
+
+    Si legge dai commit e non dai file di fase perche' il job pr-ready non fa
+    checkout: del repo non ha bisogno, gli serve solo l'API.
+    """
+    trovate = {}
+    for riga in commit:
+        sha, _, soggetto = riga.strip().partition(' ')
+        m = re.match(r'^\[#\d+\]\[F(\d+)\]\s*(.*)$', soggetto)
+        if not m:
+            continue
+        k = int(m.group(1))
+        trovate.setdefault(k, (m.group(2).strip(), sha[:8]))
+    return [(k, trovate[k][0], trovate[k][1]) for k in sorted(trovate)]
+
+
+def corpo_pr(issue, fasi, stato, metro):
+    """Il blocco che la PR porta quando passa a ready.
+
+    `docs/agentic/workflow.md` prometteva da sempre che la PR ready portasse la
+    tabella fase -> commit, l'esito dei test e le note sui rischi; pr-ready
+    faceva solo `gh pr ready`, e quel corpo l'ho scritto a mano su tutte e due
+    le PR dei piloti (issue #23, difetto 3). I dati ci sono gia' tutti: i commit
+    stanno sulla PR, i tentativi e i modelli nello stato della issue.
+    """
+    righe = [MARKER_PR, '', '### Le fasi', '',
+             '| Fase | Titolo | Modello | Tentativi | Commit |',
+             '|---|---|---|---|---|']
+    dati_fasi = stato.get('fasi') or {}
+    for k, titolo, sha in fasi:
+        d = dati_fasi.get('F{}'.format(k)) or {}
+        righe.append('| F{} | {} | {} | {} | `{}` |'.format(
+            k, titolo or '—', d.get('modello') or '—', d.get('tentativi') or '—', sha))
+    if not fasi:
+        righe.append('| — | nessun commit di fase su questa PR | — | — | — |')
+
+    righe += ['', '### Come si verifica', '',
+              'Il metro di questa issue e\' `{}`. Ogni fase ha chiuso il proprio'.format(metro),
+              '"Fatto quando" e, dopo ognuna, le regressioni sono state rieseguite:',
+              'e\' la condizione senza la quale il commit della fase non sarebbe',
+              'stato scritto.', '']
+
+    # Le note sui rischi non si inventano: sono i tentativi oltre il primo e le
+    # escalation di modello, che lo stato registra per fase.
+    note = []
+    for k, _titolo, _sha in fasi:
+        d = dati_fasi.get('F{}'.format(k)) or {}
+        tentativi = int(d.get('tentativi') or 0)
+        if tentativi > 1:
+            note.append('- **F{}** ha chiuso al {}º tentativo (modello `{}`): '
+                        'il primo mandato non bastava, vale la pena guardare '
+                        'cosa e\' cambiato.'.format(k, tentativi, d.get('modello') or '—'))
+    righe += ['### Note sui rischi', '']
+    righe += note or ['- Nessuna fase ha avuto bisogno di piu\' di un tentativo.']
+    righe += ['',
+              '> Il merge e il tag li decide l\'utente: la pipeline non li fa.']
+    return '\n'.join(righe)
+
+
+def innesta_corpo(corpo, blocco):
+    """Mette il blocco nel corpo della PR, sostituendo quello vecchio se c'e'.
+
+    Non si riscrive tutto il corpo: quello che il tasker ha scritto contiene il
+    `Closes #n`, che e' cio' che chiude la issue al merge.
+    """
+    corpo = corpo or ''
+    if MARKER_PR in corpo:
+        return corpo[:corpo.index(MARKER_PR)].rstrip('\n') + '\n\n' + blocco
+    return (corpo.rstrip('\n') + '\n\n' + blocco) if corpo.strip() else blocco
+
+
+def pr_pronta(issue):
+    """Scrive il corpo della PR dell'issue e la porta da draft a ready.
+
+    Il flip puo' essere rifiutato: `markPullRequestReadyForReview: Resource not
+    accessible by integration` e' un limite del GITHUB_TOKEN, non un permesso
+    mancante, ed e' successo su tutte e due le PR dei piloti. Un giro riuscito
+    non deve diventare rosso per questo: si commenta la issue e si esce 0. Resta
+    fatale il caso in cui la PR non si trovi, che invece e' un guasto vero.
+    """
+    prefisso = 'agent/{}-'.format(issue)
+    trovate = _gh(['pr', 'list', '--state', 'open', '--json',
+                   'number,headRefName,isDraft,body', '--jq',
+                   '.[] | select(.headRefName | startswith("{}")) | '
+                   '[.number, (.isDraft|tostring)] | @tsv'.format(prefisso)]).split('\n')
+    trovate = [r for r in trovate if r.strip()]
+    if not trovate:
+        raise RuntimeError('nessuna PR aperta sul branch {}*'.format(prefisso))
+    numero_pr = trovate[0].split('\t')[0]
+
+    commit = _gh(['pr', 'view', numero_pr, '--json', 'commits', '--jq',
+                  '.commits[] | .oid + " " + .messageHeadline']).split('\n')
+    corpo = _gh(['pr', 'view', numero_pr, '--json', 'body', '--jq', '.body'])
+    stato = load_state(issue)
+    blocco = corpo_pr(issue, fasi_dai_commit(commit), stato,
+                      agentic_config.metro(issue, CFG))
+    nuovo = innesta_corpo(corpo.rstrip('\n'), blocco)
+    with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False,
+                                     encoding='utf-8') as fh:
+        fh.write(nuovo)
+        percorso = fh.name
+    try:
+        _gh(['pr', 'edit', numero_pr, '--body-file', percorso])
+    finally:
+        os.remove(percorso)
+
+    try:
+        _gh(['pr', 'ready', numero_pr])
+    except RuntimeError as exc:
+        print('la PR resta draft: {}'.format(exc), file=sys.stderr)
+        _gh(['issue', 'comment', str(issue), '--body',
+             'Le fasi sono verdi e il corpo della PR #{} e\' aggiornato, ma non '
+             'riesco a toglierle il draft: il `GITHUB_TOKEN` di Actions non puo\' '
+             'farlo (`Resource not accessible by integration`). **Toglilo tu** con '
+             '`gh pr ready {}` o dal pulsante su GitHub.'.format(numero_pr, numero_pr)])
+    return numero_pr
 
 
 def ripartenza(issue):
@@ -731,7 +912,7 @@ def _fase(testo):
 
 
 USO = ('uso: run_phases.py esegui <issue> [F<k>] | stato-blocco <issue> <stato> <job> | '
-       'ripartenza <issue> | esito <issue> <success|failure>')
+       'ripartenza <issue> | esito <issue> <success|failure> | pr-pronta <issue>')
 
 
 def main(argv):
@@ -741,8 +922,13 @@ def main(argv):
     try:
         cmd = argv[1]
         issue = _numero(argv[2])
-        if cmd == 'esegui' and len(argv) in (3, 4):
-            esegui(issue, _fase(argv[3]) if len(argv) == 4 and argv[3] else None)
+        if cmd == 'esegui' and len(argv) in (3, 4, 5):
+            # Le istruzioni arrivano dall'ambiente, non da argv: sono testo
+            # libero dell'utente, spesso su piu' righe, e passarle sulla riga di
+            # comando vorrebbe dire farle attraversare lo shell del workflow.
+            esegui(issue,
+                   _fase(argv[3]) if len(argv) >= 4 and argv[3] else None,
+                   os.environ.get('AGENT_ISTRUZIONI') or None)
         elif cmd == 'stato-blocco' and len(argv) == 5:
             save_state(issue, {'stato': argv[3], 'job': argv[4]})
         elif cmd == 'ripartenza' and len(argv) == 3:
@@ -751,6 +937,8 @@ def main(argv):
                 print(dato)
         elif cmd == 'esito' and len(argv) == 4:
             esito(issue, argv[3])
+        elif cmd == 'pr-pronta' and len(argv) == 3:
+            print(pr_pronta(issue))
         else:
             print(USO, file=sys.stderr)
             return 2

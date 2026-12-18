@@ -8,7 +8,9 @@ name: agent
 
 on:
   issues:
-    types: [labeled]
+    # closed: alla chiusura le label agent:* se ne vanno. Una issue chiusa che
+    # dichiara agent:pr-review e' uno stato che mente (issue #23, difetto 7).
+    types: [labeled, closed]
   issue_comment:
     types: [created]
   pull_request_review:
@@ -42,6 +44,7 @@ jobs:
       aggiungi: ${{ steps.r.outputs.aggiungi }}
       job: ${{ steps.r.outputs.job }}
       fase: ${{ steps.r.outputs.fase }}
+      istruzioni: ${{ steps.r.outputs.istruzioni }}
       motivo: ${{ steps.r.outputs.motivo }}
     steps:
       # Il codice che decide viene sempre dal branch di default: su
@@ -111,6 +114,16 @@ jobs:
           MOTIVO: ${{ steps.r.outputs.motivo }}
         run: |
           gh issue comment "$NUMERO" --body "Comando non accettato. $MOTIVO"
+
+      # La chiusura non lancia nessun job: toglie le label e basta. La decisione
+      # resta nel router (azione 'pulisci'), qui si applica soltanto.
+      - name: Togli le label di stato dalla issue chiusa
+        if: steps.r.outputs.azione == 'pulisci'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ steps.r.outputs.numero }}
+          RIMUOVI: ${{ steps.r.outputs.rimuovi }}
+        run: gh issue edit "$NUMERO" --remove-label "$RIMUOVI"
 
       - name: Aggiorna le label di stato
         if: steps.r.outputs.azione == 'avvia'
@@ -275,6 +288,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       NUMERO: ${{ needs.route.outputs.numero }}
       FASE: ${{ needs.route.outputs.fase }}
+      # Il testo di /revise e /fix: run_phases lo accoda al file di fase come
+      # istruzioni aggiuntive. Passa dall'ambiente e non dalla riga di comando
+      # perche' e' testo libero, spesso su piu' righe.
+      AGENT_ISTRUZIONI: ${{ needs.route.outputs.istruzioni }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -333,17 +350,20 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       NUMERO: ${{ needs.route.outputs.numero }}
     steps:
-      # Questo job non fa checkout: del repo non ha bisogno, gli serve solo
-      # l'API. Ma gh fuori da un repo git non sa a quale repository parlare e
-      # muore con "fatal: not a git repository" - e' morto cosi' al primo
-      # pilota, dopo che le fasi erano verdi. Il repository si passa con -R.
-      - name: PR da draft a ready
-        run: |
-          PR=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --draft \
-            --json number,headRefName \
-            --jq ".[] | select(.headRefName | startswith(\"agent/${NUMERO}-\")) | .number")
-          if [ -z "$PR" ]; then
-            echo "Nessuna PR draft agent/${NUMERO}-* da portare a ready" >&2
-            exit 1
-          fi
-          gh pr ready "$PR" -R "$GITHUB_REPOSITORY"
+      # Il codice che scrive il corpo della PR viene dal branch di default, come
+      # quello che decide: su questo job gli eventi non c'entrano, ma la regola
+      # e' la stessa - non si esegue codice del ramo dell'agente.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      # Un solo passo: scrive nel corpo della PR la tabella fase -> commit,
+      # l'esito e le note sui rischi (che workflow.md prometteva da sempre) e
+      # poi toglie il draft. Se il flip viene rifiutato - il GITHUB_TOKEN non
+      # puo' farlo, ed e' successo su tutte e due le PR dei piloti - commenta
+      # la issue ed esce 0: un giro riuscito non diventa rosso per questo.
+      # Resta fatale la PR che non si trova, che e' un guasto vero.
+      - name: Corpo della PR e uscita dal draft
+        run: python3 .github/scripts/run_phases.py pr-pronta "$NUMERO"

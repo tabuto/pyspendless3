@@ -13,10 +13,22 @@ no:
 
 - **commit di fase** -> nessun path protetto, mai. E' l'esecutore: se potesse
   toccare il metro, avrebbe il modo piu' diretto di dichiararsi riuscito.
+- **commit del gate** (soggetto che comincia con `[gate]`) -> puo' **aggiungere
+  e modificare** il metro e il contratto, e nient'altro di protetto. E' il
+  commit dell'utente che tiene il metro, e lo dichiara nel soggetto.
 - **ogni altro commit** -> l'aggiunta dei due file che la pipeline deve creare
   da se' e' lecita (il contratto che scrive il `tasker`, il metro che l'utente
   scrive al gate); la modifica e la cancellazione no, e di nessun altro path
   protetto si puo' nemmeno creare.
+
+Il gradino di mezzo e' nato dalla issue #20: la regola a due livelli vietava la
+`M` sul metro a chiunque, quindi anche a chi il metro lo tiene. La correzione
+che avrebbe fatto vedere in CI il difetto di quella issue non era committabile
+sul branch (issue #23, difetto 4). Il `tasker` non puo' spacciarsi per il gate
+perche' il soggetto dei suoi commit lo scrive il prompt e non contiene `[gate]`,
+e perche' il metro lui non lo scrive affatto: glielo vieta il suo mandato e, se
+lo scrivesse, lo vedrebbe la review del gate - che e' il passo in cui l'utente
+legge quel commit prima di dare `/approve`.
 
 Senza questa distinzione il presidio bocciava la pipeline per i file che la
 pipeline deve creare: `issue/gh-10/spec.md` risultava violazione sulla PR
@@ -76,6 +88,10 @@ PROTETTI_REGEX = tuple(re.compile(r) for r in agentic_config.protetti(CFG, ci=Tr
 # controllo diventa rosso invece di spegnere il presidio in silenzio.
 RE_COMMIT_FASE = re.compile(r'^\[#\d+\]\[F\d+\]')
 
+# Il soggetto con cui l'utente dichiara il commit del gate. Lo scrive a mano, ed
+# e' il punto: la deroga sul metro si chiede, non si eredita da chi sei.
+RE_COMMIT_GATE = re.compile(r'^\[gate\]', re.I)
+
 # I due soli file che la pipeline deve CREARE da se': il contratto, che il
 # tasker scrive dal piano approvato, e il metro, che l'utente scrive al gate
 # prima di /approve. In un commit che non e' di una fase, aggiungerli e'
@@ -112,13 +128,14 @@ def _protetto(p):
     return any(r.match(p) for r in PROTETTI_REGEX)
 
 
-def protected_violations(changed, fase=True):
+def protected_violations(changed, fase=True, gate=False):
     """I path protetti fra quelli toccati. Lista vuota = nessuna violazione.
 
     `changed` sono righe 'STATUS\tpath' (git diff/log --name-status) oppure
     semplici path. `fase=True` e' il criterio dell'esecutore - nessun path
     protetto, mai - ed e' il default: chi chiama senza dire niente ottiene il
-    giudizio piu' severo.
+    giudizio piu' severo. `gate=True` e' il commit dell'utente che tiene il
+    metro: sui CREABILI ammette anche la modifica, mai la cancellazione.
     """
     violazioni = []
     for raw in changed:
@@ -128,8 +145,9 @@ def protected_violations(changed, fase=True):
         p = _normalizza(grezzo)
         if not _protetto(p):
             continue
-        if not fase and stato == 'A' and any(r.match(p) for r in CREABILI):
-            continue
+        if not fase and any(r.match(p) for r in CREABILI):
+            if stato == 'A' or (gate and stato == 'M'):
+                continue
         violazioni.append(p)
     return violazioni
 
@@ -139,8 +157,22 @@ def is_phase_commit(soggetto):
     return RE_COMMIT_FASE.match((soggetto or '').strip()) is not None
 
 
+def is_gate_commit(soggetto):
+    """Vero se il soggetto dichiara il commit del gate ('[gate] ...').
+
+    Un commit di fase che cominciasse con [gate] resta un commit di fase: il
+    prefisso della fase lo scrive lo script, non l'agente, ma se l'agente
+    riuscisse a infilarlo nel titolo non deve comprarsi la deroga.
+    """
+    if is_phase_commit(soggetto):
+        return False
+    return RE_COMMIT_GATE.match((soggetto or '').strip()) is not None
+
+
 def judge_commit(soggetto, changed):
     """Le violazioni di UN commit, col criterio che gli spetta."""
+    if is_gate_commit(soggetto):
+        return protected_violations(changed, fase=False, gate=True)
     return protected_violations(changed, fase=is_phase_commit(soggetto))
 
 

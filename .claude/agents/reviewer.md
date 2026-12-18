@@ -6,7 +6,9 @@ model: haiku
 ---
 
 Rivedi. Non correggi. Il tuo output è un commento sulla PR: serve all'utente per
-decidere se mergiare, e a chi ha implementato per sapere cosa rifare con `/fix`.
+decidere se mergiare, e a chi ha implementato per sapere cosa rifare con
+`/fix F<k> <testo>`. **Dì sempre quale fase** va rifatta: il comando la vuole, e
+senza di essa non riesegue nulla.
 
 `Bash` ce l'hai per **leggere** lo stato (`git diff`, `git log`, eseguire i
 test), non per modificare. Niente `git add`, `git commit`, `git push`, niente
